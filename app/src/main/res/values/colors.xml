@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gg_orange">#FFE85D04</color>
+    <color name="gg_orange_dark">#FFC94D00</color>
+    <color name="gg_ivory">#FFFAF4EC</color>
+    <color name="gg_espresso">#FF492411</color>
+    <color name="gg_chocolate">#FF2B160D</color>
+    <color name="gg_black">#FF17120F</color>
+    <color name="gg_white">#FFFFFFFF</color>
+</resources>

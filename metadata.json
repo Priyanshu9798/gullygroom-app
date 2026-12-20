@@ -1,0 +1,6 @@
+{
+  "name": "GullyGroom",
+  "description": "Discover neighbourhood salons, explore grooming services, view salons on Google Maps, and manage salon listings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

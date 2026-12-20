@@ -1,0 +1,33 @@
+<resources>
+    <string name="app_name">GullyGroom</string>
+    <string name="hero_eyebrow">GOOD GROOMING. YOUR TIME.</string>
+    <string name="hero_headline_prefix">Great grooming starts\nclose to </string>
+    <string name="hero_headline_accent">home.</string>
+    <string name="hero_subtitle">Discover salons near you, explore services and find the right place for your next grooming session.</string>
+    <string name="search_placeholder">Search salon or service…</string>
+    <string name="explore_services_eyebrow">EXPLORE SERVICES</string>
+    <string name="explore_services_title">Choose a Service</string>
+    <string name="explore_services_subtitle">Find salons for the grooming experience you need.</string>
+    <string name="featured_eyebrow">AROUND THE NEIGHBOURHOOD</string>
+    <string name="featured_title_format">Featured Salons in %1$s</string>
+    <string name="view_all">View all</string>
+    <string name="view_details">View details</string>
+    <string name="hours_unavailable">Hours unavailable</string>
+    <string name="how_it_works_title">How GullyGroom Works?</string>
+    <string name="owner_banner_title">Grow Your Salon\nwith GullyGroom.</string>
+    <string name="owner_banner_subtitle">List your salon, showcase your services and reach more customers in your neighbourhood.</string>
+    <string name="owner_banner_cta">List Your Salon</string>
+    <string name="cd_brand_logo">GullyGroom scissors logo</string>
+    <string name="cd_hero_illustration">Vintage engraving illustration of a barber grooming a seated client</string>
+    <string name="cd_notifications">Notifications</string>
+    <string name="cd_profile">Account and profile</string>
+    <string name="cd_search">Search salons</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_save_salon">Save salon</string>
+    <string name="cd_unsave_salon">Remove from saved salons</string>
+    <string name="cd_city_selector">Select city</string>
+    <string name="cd_map_pin">Salon map location pin</string>
+    <string name="cd_owner_banner">Vintage leather barber chair in a warm studio</string>
+    <string name="maps_key_missing_title">Interactive Neighbourhood Map Preview</string>
+    <string name="maps_key_missing_hint">Add MAPS_API_KEY in AI Studio Secrets to enable live Google Maps tiles and satellite layers.</string>
+</resources>
