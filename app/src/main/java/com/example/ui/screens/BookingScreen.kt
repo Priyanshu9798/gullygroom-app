@@ -1,778 +1,445 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Directions
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.model.AppointmentBooking
 import com.example.data.model.Salon
-import com.example.data.model.SalonServiceItem
+import com.example.data.model.Stylist
 import com.example.data.model.UserSession
-import com.example.ui.components.launchGoogleMapsDirections
+import com.example.data.network.VisitQuoteDto
+import com.example.data.repository.ApiResult
+import com.example.ui.components.EditorialEmptyState
 import com.example.ui.theme.GgTheme
 import com.example.viewmodel.BookingResult
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 
-private data class BookingDateOption(
-    val iso: String,
-    val label: String,
-    val dayName: String,
-    val dayNumber: String,
-    val monthShort: String,
-)
+private data class BookingDateChip(val iso: String, val label: String)
 
-private fun upcomingDates(count: Int = 14): List<BookingDateOption> {
-    val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    val labelFmt = SimpleDateFormat("EEE, d MMM", Locale.US)
-    val dayFmt = SimpleDateFormat("EEE", Locale.US)
-    val numFmt = SimpleDateFormat("d", Locale.US)
-    val monFmt = SimpleDateFormat("MMM", Locale.US)
-    val cal = Calendar.getInstance()
-    return List(count) { idx ->
-        val d = cal.time
-        val dayName = when (idx) {
-            0 -> "Today"
-            1 -> "Tmrw"
-            else -> dayFmt.format(d)
-        }
-        BookingDateOption(
-            iso = isoFmt.format(d),
-            label = labelFmt.format(d),
-            dayName = dayName,
-            dayNumber = numFmt.format(d),
-            monthShort = monFmt.format(d),
-        ).also {
-            cal.add(Calendar.DAY_OF_YEAR, 1)
-        }
+private fun nextDates(days: Int): List<BookingDateChip> {
+    val tz = TimeZone.getTimeZone("Asia/Kolkata")
+    val cal = Calendar.getInstance(tz)
+    val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+    val lblFmt = SimpleDateFormat("EEE, d MMM", Locale.US).apply { timeZone = tz }
+    return (0 until days.coerceIn(1, 14)).map { offset ->
+        val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
+        BookingDateChip(
+            iso = isoFmt.format(c.time),
+            label = if (offset == 0) "Today" else lblFmt.format(c.time),
+        )
     }
 }
 
-private val groupedTimeSlots = listOf(
-    "Morning" to listOf("09:30 AM", "10:15 AM", "11:00 AM", "11:45 AM"),
-    "Afternoon" to listOf("12:30 PM", "02:00 PM", "03:00 PM", "04:00 PM"),
-    "Evening" to listOf("05:00 PM", "06:00 PM", "07:00 PM", "08:00 PM"),
-)
+private fun formatQuoteTime(iso: String): String {
+    val tz = TimeZone.getTimeZone("Asia/Kolkata")
+    val parsed = runCatching {
+        val cleaned = iso.replace(Regex("\\.\\d+Z$"), "Z")
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.parse(cleaned)
+    }.getOrNull() ?: return iso.drop(11).take(5)
+    return SimpleDateFormat("hh:mm a", Locale.US).apply { timeZone = tz }.format(parsed)
+}
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BookingScreen(
     salon: Salon,
+    stylists: List<Stylist>,
+    preselectedStylistId: String?,
     userSession: UserSession?,
-    bookedSlotsProvider: (salonId: String, dateIso: String) -> Set<String>,
+    onFetchShopMeta: suspend (slug: String) -> Pair<Long?, Boolean>,
+    onSearchSlots: suspend (shopId: Long, serviceIds: List<Long>, staffId: Long?, dateIso: String) -> ApiResult<List<VisitQuoteDto>>,
+    onConfirmBooking: suspend (quote: VisitQuoteDto, instant: Boolean, notes: String) -> BookingResult,
     onBack: () -> Unit,
-    onConfirmBooking: (
-        salon: Salon,
-        selectedServices: List<SalonServiceItem>,
-        dateIso: String,
-        dateLabel: String,
-        timeSlot: String,
-        customerName: String,
-        customerPhone: String,
-        notes: String,
-    ) -> BookingResult,
+    onSignInClick: () -> Unit,
     onViewBookings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val activeServices = remember(salon.id) { salon.services.filter { it.isActive } }
-    val dateOptions = remember(salon.policy.maxAdvanceDays) {
-        upcomingDates(salon.policy.maxAdvanceDays.coerceIn(3, 30))
-    }
+    val scope = rememberCoroutineScope()
+    val dates = remember(salon.policy.maxAdvanceDays) { nextDates(salon.policy.maxAdvanceDays.coerceAtLeast(7)) }
 
-    var selectedServiceIds by remember(salon.id) {
-        mutableStateOf(activeServices.firstOrNull()?.let { setOf(it.id) } ?: emptySet())
-    }
-    var selectedDate by remember { mutableStateOf(dateOptions.first()) }
-    var selectedTimeSlot by remember { mutableStateOf<String?>(null) }
-    var customerName by remember(userSession) { mutableStateOf(userSession?.fullName.orEmpty()) }
-    var customerPhone by remember(userSession) { mutableStateOf(userSession?.phone.orEmpty()) }
+    val selectedServiceIds = remember { mutableStateListOf<String>() }
+    var selectedStylistId by remember(preselectedStylistId) { mutableStateOf(preselectedStylistId) }
+    var selectedDate by remember { mutableStateOf(dates.first()) }
     var notes by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var confirmedBooking by remember { mutableStateOf<AppointmentBooking?>(null) }
 
-    val bookedSlots = bookedSlotsProvider(salon.id, selectedDate.iso)
-    val selectedServices = activeServices.filter { it.id in selectedServiceIds }
-    val totalPrice = selectedServices.sumOf { it.priceInr ?: 0 }
-    val totalDuration = selectedServices.sumOf { it.durationMinutes ?: 30 }
+    var shopNumericId by remember { mutableStateOf<Long?>(salon.shopNumericId) }
+    var instantBooking by remember { mutableStateOf(false) }
+    var isLoadingMeta by remember { mutableStateOf(false) }
+    var isLoadingSlots by remember { mutableStateOf(false) }
+    var slotError by remember { mutableStateOf<String?>(null) }
+    var availableQuotes by remember { mutableStateOf<List<VisitQuoteDto>>(emptyList()) }
+    var selectedQuote by remember { mutableStateOf<VisitQuoteDto?>(null) }
 
-    confirmedBooking?.let { booking ->
-        BookingConfirmationView(
-            booking = booking,
-            onOpenDirections = { launchGoogleMapsDirections(context, salon) },
-            onViewBookings = onViewBookings,
-            onDone = onBack,
-            modifier = modifier,
-        )
-        return
+    var isSubmitting by remember { mutableStateOf(false) }
+    var submitError by remember { mutableStateOf<String?>(null) }
+    var confirmedId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(salon.slug, userSession?.id) {
+        if (userSession != null) {
+            isLoadingMeta = true
+            val (id, instant) = onFetchShopMeta(salon.slug)
+            shopNumericId = id ?: salon.shopNumericId
+            instantBooking = instant
+            isLoadingMeta = false
+        }
     }
 
-    Box(
+    LaunchedEffect(shopNumericId, selectedServiceIds.toList(), selectedStylistId, selectedDate.iso, userSession?.id) {
+        val sid = shopNumericId
+        val svcLongs = selectedServiceIds.mapNotNull { it.toLongOrNull() }
+        selectedQuote = null
+        slotError = null
+        if (userSession == null || sid == null || svcLongs.isEmpty()) {
+            availableQuotes = emptyList()
+            return@LaunchedEffect
+        }
+        isLoadingSlots = true
+        when (val res = onSearchSlots(sid, svcLongs, selectedStylistId?.toLongOrNull(), selectedDate.iso)) {
+            is ApiResult.Success -> {
+                availableQuotes = res.data
+                if (res.data.isEmpty()) slotError = "No live slots available on ${selectedDate.label}."
+            }
+            is ApiResult.Error -> {
+                availableQuotes = emptyList()
+                slotError = res.message
+            }
+        }
+        isLoadingSlots = false
+    }
+
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("booking_back_button")) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = GgTheme.extras.espresso,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Book Appointment",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "${salon.name} · ${salon.area}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = GgTheme.extras.secondaryText,
-                        )
-                    }
-                }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = GgTheme.extras.espresso)
             }
-
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(
-                    start = 18.dp,
-                    end = 18.dp,
-                    top = 16.dp,
-                    bottom = 120.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                // Step 1: Select grooming services
-                item {
-                    StepHeader(step = "1", title = "Select grooming services", subtitle = "Choose one or more services")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    if (activeServices.isEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = GgTheme.extras.creamSurface,
-                            border = BorderStroke(1.dp, GgTheme.extras.border),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "This salon has not published services yet.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = GgTheme.extras.secondaryText,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            activeServices.forEach { svc ->
-                                val isSelected = svc.id in selectedServiceIds
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            errorMessage = null
-                                            selectedServiceIds = if (isSelected) {
-                                                selectedServiceIds - svc.id
-                                            } else {
-                                                selectedServiceIds + svc.id
-                                            }
-                                        }
-                                        .testTag("booking_service_${svc.id}"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (isSelected) GgTheme.extras.orangeSoft else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(
-                                        if (isSelected) 1.5.dp else 1.dp,
-                                        if (isSelected) MaterialTheme.colorScheme.primary else GgTheme.extras.border,
-                                    ),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isSelected) MaterialTheme.colorScheme.primary else GgTheme.extras.softBeige,
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = "Selected",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(14.dp),
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = svc.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = svc.durationMinutes?.let { "$it min" } ?: "Duration varies",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = GgTheme.extras.secondaryText,
-                                            )
-                                        }
-                                        Text(
-                                            text = svc.priceInr?.let { "₹$it" } ?: "—",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = GgTheme.extras.espresso,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Step 2: Pick Date
-                item {
-                    StepHeader(step = "2", title = "Pick a date", subtitle = "Available upcoming days")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(dateOptions, key = { it.iso }) { opt ->
-                            val selected = opt.iso == selectedDate.iso
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else GgTheme.extras.border,
-                                ),
-                                modifier = Modifier
-                                    .width(72.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        selectedDate = opt
-                                        errorMessage = null
-                                        if (selectedTimeSlot in bookedSlotsProvider(salon.id, opt.iso)) {
-                                            selectedTimeSlot = null
-                                        }
-                                    }
-                                    .testTag("booking_date_${opt.iso}"),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = opt.dayName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) Color.White.copy(alpha = 0.85f) else GgTheme.extras.mutedText,
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = opt.dayNumber,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = opt.monthShort,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (selected) Color.White.copy(alpha = 0.9f) else GgTheme.extras.secondaryText,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Step 3: Pick Time Slot
-                item {
-                    StepHeader(step = "3", title = "Choose a time slot", subtitle = "For ${selectedDate.label}")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        groupedTimeSlots.forEach { (period, slots) ->
-                            Column {
-                                Text(
-                                    text = period.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = GgTheme.extras.mutedText,
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    slots.forEach { slot ->
-                                        val isBooked = slot in bookedSlots
-                                        val isSelected = selectedTimeSlot == slot && !isBooked
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = when {
-                                                isBooked -> GgTheme.extras.softBeige
-                                                isSelected -> MaterialTheme.colorScheme.primary
-                                                else -> MaterialTheme.colorScheme.surface
-                                            },
-                                            border = BorderStroke(
-                                                1.dp,
-                                                when {
-                                                    isBooked -> GgTheme.extras.border
-                                                    isSelected -> MaterialTheme.colorScheme.primary
-                                                    else -> GgTheme.extras.border
-                                                },
-                                            ),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable(enabled = !isBooked) {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    selectedTimeSlot = slot
-                                                    errorMessage = null
-                                                }
-                                                .testTag("booking_slot_${slot.replace(" ", "_").replace(":", "")}"),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = if (isBooked) "$slot · Full" else slot,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = when {
-                                                        isBooked -> GgTheme.extras.mutedText
-                                                        isSelected -> Color.White
-                                                        else -> MaterialTheme.colorScheme.onSurface
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Step 4: Contact Details
-                item {
-                    StepHeader(step = "4", title = "Your details", subtitle = "So the salon can confirm your visit")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = customerName,
-                            onValueChange = { customerName = it; errorMessage = null },
-                            label = { Text("Full name *") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("booking_name_input"),
-                        )
-                        OutlinedTextField(
-                            value = customerPhone,
-                            onValueChange = { customerPhone = it; errorMessage = null },
-                            label = { Text("Phone number *") },
-                            placeholder = { Text("+91 98260 00000") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("booking_phone_input"),
-                        )
-                        OutlinedTextField(
-                            value = notes,
-                            onValueChange = { notes = it },
-                            label = { Text("Styling notes (optional)") },
-                            minLines = 2,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                // Summary Card
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = GgTheme.extras.creamSurface,
-                        border = BorderStroke(1.dp, GgTheme.extras.border),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "BOOKING SUMMARY",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            SummaryRow("Salon", salon.name)
-                            SummaryRow("Date", selectedDate.label)
-                            SummaryRow("Time", selectedTimeSlot ?: "Not selected")
-                            SummaryRow(
-                                "Services",
-                                if (selectedServices.isEmpty()) "None" else selectedServices.joinToString(", ") { it.name },
-                            )
-                            SummaryRow(
-                                "Payment",
-                                buildList {
-                                    if (salon.policy.payAtSalonAccepted) add("Pay at salon")
-                                    if (salon.policy.onlinePaymentAccepted) add("Online")
-                                }.ifEmpty { listOf("Pay at salon") }.joinToString(" / "),
-                            )
-                            SummaryRow(
-                                "Cancellation",
-                                "Free up to ${salon.policy.freeCancellationHours}h before",
-                            )
-                            HorizontalDivider(
-                                color = GgTheme.extras.border,
-                                modifier = Modifier.padding(vertical = 10.dp),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "Estimated total ($totalDuration min)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "₹$totalPrice",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = GgTheme.extras.espresso,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (errorMessage != null) {
-                    item {
-                        Text(
-                            text = errorMessage!!,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
+            Column {
+                Text("Book appointment", style = MaterialTheme.typography.titleMedium)
+                Text(salon.name, style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
             }
         }
 
-        // Sticky Confirm Bar
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 10.dp,
-            border = BorderStroke(1.dp, GgTheme.extras.border),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        if (userSession == null) {
+            Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center) {
+                EditorialEmptyState(
+                    icon = Icons.Outlined.Lock,
+                    title = "Sign in to reserve a slot",
+                    description = "Real-time availability, quotes, and appointment holds require an authenticated customer account.",
+                    ctaLabel = "Sign in",
+                    onCtaClick = onSignInClick,
+                )
+            }
+            return@Column
+        }
+
+        if (confirmedId != null) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = GgTheme.extras.success, modifier = Modifier.size(64.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    if (instantBooking) "Slot held · payment pending" else "Booking requested",
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    "Visit ID: ${confirmedId!!.take(8).uppercase()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GgTheme.extras.secondaryText,
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = onViewBookings,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                ) { Text("View my bookings") }
+            }
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Text("1. SELECT SERVICES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            if (salon.services.isEmpty()) {
+                item {
                     Text(
-                        text = "₹$totalPrice",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = GgTheme.extras.espresso,
-                    )
-                    Text(
-                        text = "${selectedServices.size} service · $totalDuration min",
+                        "No bookable services returned by the server for this salon yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = GgTheme.extras.secondaryText,
                     )
                 }
-                Button(
-                    onClick = {
-                        val result = onConfirmBooking(
-                            salon,
-                            selectedServices,
-                            selectedDate.iso,
-                            selectedDate.label,
-                            selectedTimeSlot.orEmpty(),
-                            customerName,
-                            customerPhone,
-                            notes,
-                        )
-                        when (result) {
-                            is BookingResult.Success -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                confirmedBooking = result.booking
+            } else {
+                items(salon.services, key = { it.id }) { svc ->
+                    val selected = svc.id in selectedServiceIds
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) GgTheme.extras.orangeSoft else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else GgTheme.extras.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = svc.isActive) {
+                                if (selected) selectedServiceIds.remove(svc.id) else selectedServiceIds.add(svc.id)
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(svc.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = svc.unavailableReason ?: buildString {
+                                        if (svc.durationMinutes != null) append("${svc.durationMinutes} min")
+                                        if (svc.bufferMinutes > 0) append(" + ${svc.bufferMinutes}m cleanup")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (svc.unavailableReason != null) MaterialTheme.colorScheme.error else GgTheme.extras.secondaryText,
+                                )
                             }
-                            is BookingResult.Error -> errorMessage = result.message
+                            Text(
+                                text = svc.priceInr?.let { "₹$it" } ?: "—",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
                         }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .testTag("confirm_booking_button"),
-                ) {
-                    Text(
-                        text = "Confirm Booking",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    )
+                    }
+                }
+            }
+
+            if (stylists.isNotEmpty()) {
+                item {
+                    Text("2. PREFERRED BARBER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = selectedStylistId == null,
+                                onClick = { selectedStylistId = null },
+                                label = { Text("Any available") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GgTheme.extras.espresso,
+                                    selectedLabelColor = Color.White,
+                                ),
+                            )
+                        }
+                        items(stylists, key = { it.id }) { st ->
+                            FilterChip(
+                                selected = selectedStylistId == st.id,
+                                onClick = { selectedStylistId = st.id },
+                                label = { Text(st.name) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GgTheme.extras.espresso,
+                                    selectedLabelColor = Color.White,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text("3. CHOOSE DATE & LIVE SLOT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(dates, key = { it.iso }) { d ->
+                        FilterChip(
+                            selected = selectedDate.iso == d.iso,
+                            onClick = { selectedDate = d },
+                            label = { Text(d.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = Color.White,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            item {
+                when {
+                    isLoadingMeta || isLoadingSlots -> {
+                        Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    selectedServiceIds.isEmpty() -> {
+                        Text("Select at least one service to load live server slots.", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                    }
+                    shopNumericId == null -> {
+                        Text("This salon is not currently ready for online booking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    slotError != null -> {
+                        Text(slotError!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    else -> {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(availableQuotes) { quote ->
+                                val timeLbl = quote.pick.start?.let(::formatQuoteTime) ?: "Slot"
+                                val active = selectedQuote == quote
+                                FilterChip(
+                                    selected = active,
+                                    onClick = { selectedQuote = quote; submitError = null },
+                                    label = { Text(timeLbl) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = Color.White,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            selectedQuote?.let { q ->
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = GgTheme.extras.creamSurface,
+                        border = BorderStroke(1.dp, GgTheme.extras.border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.EventAvailable, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Live Server Quote", style = MaterialTheme.typography.titleSmall)
+                            }
+                            Text("Barber: ${q.barber} · Chair #${q.seat}", style = MaterialTheme.typography.bodySmall)
+                            Text("Service Total: ₹${q.price.toInt()}", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+                            if (q.token > 0) {
+                                Text("Online Booking Fee: ₹${q.token / 100} (Razorpay)", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.espresso)
+                            }
+                            Text("Due at Salon: ₹${q.atSalon.toInt()}", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                        }
+                    }
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { if (it.length <= 300) notes = it },
+                    label = { Text("Notes for your barber (optional)") },
+                    minLines = 2,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (submitError != null) {
+                item {
+                    Text(submitError!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun StepHeader(step: String, title: String, subtitle: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(GgTheme.extras.orangeSoft),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = step,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = GgTheme.extras.secondaryText,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SummaryRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = GgTheme.extras.secondaryText,
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-    }
-}
-
-@Composable
-private fun BookingConfirmationView(
-    booking: AppointmentBooking,
-    onOpenDirections: () -> Unit,
-    onViewBookings: () -> Unit,
-    onDone: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        AnimatedVisibility(
-            visible = true,
-            enter = fadeIn() + scaleIn(animationSpec = spring(dampingRatio = 0.6f)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(GgTheme.extras.successSoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Booking confirmed",
-                    tint = GgTheme.extras.success,
-                    modifier = Modifier.size(52.dp),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(18.dp))
-        Text(
-            text = "Appointment Confirmed!",
-            style = MaterialTheme.typography.displayMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Ref #${booking.id}",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(modifier = Modifier.height(22.dp))
         Surface(
-            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, GgTheme.extras.border),
+            tonalElevation = 4.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Text(booking.salonName, style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "${booking.salonArea}, ${booking.salonCity}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = GgTheme.extras.secondaryText,
-                )
-                HorizontalDivider(color = GgTheme.extras.border, modifier = Modifier.padding(vertical = 12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Button(
+                enabled = selectedQuote != null && !isSubmitting,
+                onClick = {
+                    val q = selectedQuote ?: return@Button
+                    scope.launch {
+                        isSubmitting = true
+                        submitError = null
+                        when (val res = onConfirmBooking(q, instantBooking, notes)) {
+                            is BookingResult.Success -> confirmedId = res.bookingId
+                            is BookingResult.Error -> submitError = res.message
+                        }
+                        isSubmitting = false
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .height(50.dp)
+                    .testTag("booking_confirm_button"),
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(booking.dateLabel, style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Icon(Icons.Outlined.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(booking.timeSlot, style = MaterialTheme.typography.titleSmall)
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                SummaryRow("Services", booking.serviceNames.joinToString(", "))
-                SummaryRow("Duration", "${booking.totalDurationMinutes} min")
-                SummaryRow("Total", "₹${booking.totalPriceInr}")
-                SummaryRow("Guest", "${booking.customerName} (${booking.customerPhone})")
-            }
-        }
-        Spacer(modifier = Modifier.height(20.dp))
-        Button(
-            onClick = onViewBookings,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .testTag("view_my_bookings_after_confirm"),
-        ) {
-            Text("View My Bookings", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
-                onClick = onOpenDirections,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, GgTheme.extras.espresso),
-                modifier = Modifier.weight(1f).height(48.dp),
-            ) {
-                Icon(Icons.Outlined.Directions, contentDescription = null, tint = GgTheme.extras.espresso, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Directions", color = GgTheme.extras.espresso)
-            }
-            OutlinedButton(
-                onClick = onDone,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, GgTheme.extras.border),
-                modifier = Modifier.weight(1f).height(48.dp),
-            ) {
-                Text("Done", color = GgTheme.extras.espresso)
+                Text(
+                    text = if (instantBooking) "Hold slot & continue" else "Request appointment",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                )
             }
         }
     }

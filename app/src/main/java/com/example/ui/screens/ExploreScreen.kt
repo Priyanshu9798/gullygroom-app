@@ -23,14 +23,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -42,49 +40,62 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.Salon
+import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.SalonCard
-import com.example.ui.components.SalonMapView
+import com.example.ui.components.SalonCardSkeleton
 import com.example.ui.theme.GgTheme
 import com.example.viewmodel.GullyGroomUiState
 
 @Composable
 fun ExploreScreen(
     uiState: GullyGroomUiState,
-    hasLocationPermission: Boolean,
     onCityClick: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCommitSearch: () -> Unit,
     onSelectCategory: (String?) -> Unit,
     onSelectTypeFilter: (String?) -> Unit,
-    onToggleMapMode: (Boolean) -> Unit,
+    onToggleTopRated: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
     onOpenSalon: (Salon) -> Unit,
     onBookSalon: (Salon) -> Unit,
     onToggleSave: (String) -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val salons = uiState.filteredExploreSalons
-    val typeFilters = listOf("Unisex", "Men's", "Traditional")
+    val typeFilters = listOf("Unisex", "Men's", "Barbershop")
+    val hasActiveFilter = uiState.searchQuery.isNotBlank() ||
+        uiState.selectedCategoryId != null ||
+        uiState.selectedSalonTypeFilter != null ||
+        uiState.topRatedOnly
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Header + City + List/Map Toggle
+        // Warm Editorial Header + City Selector (Google Maps removed)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color(0xFFFFF4E6),
+                        0.85f to MaterialTheme.colorScheme.surface,
+                        1f to MaterialTheme.colorScheme.surface,
+                    ),
+                )
                 .padding(horizontal = 18.dp)
-                .padding(top = 12.dp, bottom = 12.dp),
+                .padding(top = 14.dp, bottom = 12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -92,6 +103,11 @@ fun ExploreScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "DISCOVER NEARBY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(
                         text = "Explore Salons",
                         style = MaterialTheme.typography.headlineMedium,
@@ -112,33 +128,9 @@ fun ExploreScreen(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "${uiState.selectedCity.name} · ${salons.size} found",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            text = "${uiState.selectedCity.name} · ${salons.size} studio${if (salons.size == 1) "" else "s"}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             color = GgTheme.extras.secondaryText,
-                        )
-                    }
-                }
-
-                // List vs Map Segmented Control
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = GgTheme.extras.creamSurface,
-                    border = BorderStroke(1.dp, GgTheme.extras.border),
-                ) {
-                    Row(modifier = Modifier.padding(3.dp)) {
-                        SegmentToggleButton(
-                            label = "List",
-                            icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                            selected = !uiState.showMapMode,
-                            onClick = { onToggleMapMode(false) },
-                            tag = "explore_mode_list",
-                        )
-                        SegmentToggleButton(
-                            label = "Map",
-                            icon = Icons.Outlined.Map,
-                            selected = uiState.showMapMode,
-                            onClick = { onToggleMapMode(true) },
-                            tag = "explore_mode_map",
                         )
                     }
                 }
@@ -146,23 +138,24 @@ fun ExploreScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Search bar
+            // Elevated Search bar
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = GgTheme.extras.creamSurface,
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
                 border = BorderStroke(1.dp, GgTheme.extras.border),
+                shadowElevation = 3.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Search,
                         contentDescription = null,
-                        tint = GgTheme.extras.mutedText,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -186,7 +179,7 @@ fun ExploreScreen(
                             keyboardActions = KeyboardActions(onSearch = { onCommitSearch() }),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 10.dp)
+                                .padding(vertical = 11.dp)
                                 .testTag("explore_search_input"),
                         )
                     }
@@ -203,13 +196,51 @@ fun ExploreScreen(
                 }
             }
 
+            // Recent search pills when idle
+            if (uiState.searchQuery.isEmpty() && uiState.recentSearches.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(uiState.recentSearches.take(4)) { term ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = GgTheme.extras.creamSurface,
+                            border = BorderStroke(1.dp, GgTheme.extras.border),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    onSearchQueryChange(term)
+                                    onCommitSearch()
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = null,
+                                    tint = GgTheme.extras.mutedText,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = term,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = GgTheme.extras.secondaryText,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Horizontal filter chips
+            // Horizontal category, rating & shop-type filter chips (synced with Phase 06 backend discovery)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     FilterChip(
-                        selected = uiState.selectedCategoryId == null && uiState.selectedSalonTypeFilter == null,
+                        selected = !hasActiveFilter,
                         onClick = onClearFilters,
                         label = { Text("All") },
                         colors = FilterChipDefaults.filterChipColors(
@@ -217,6 +248,26 @@ fun ExploreScreen(
                             selectedLabelColor = Color.White,
                         ),
                         modifier = Modifier.testTag("filter_chip_all"),
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = uiState.topRatedOnly,
+                        onClick = { onToggleTopRated(!uiState.topRatedOnly) },
+                        label = { Text("Top Rated") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                                tint = if (uiState.topRatedOnly) Color.White else Color(0xFFD9820B),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = GgTheme.extras.espresso,
+                            selectedLabelColor = Color.White,
+                        ),
+                        modifier = Modifier.testTag("filter_chip_top_rated"),
                     )
                 }
                 items(uiState.categories.filterNot { it.id == "more" }) { cat ->
@@ -247,55 +298,43 @@ fun ExploreScreen(
             }
         }
 
-        if (uiState.showMapMode) {
-            SalonMapView(
-                city = uiState.selectedCity,
-                salons = salons,
-                hasLocationPermission = hasLocationPermission,
-                onOpenSalon = onOpenSalon,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(16.dp),
-            )
-        } else {
-            if (salons.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+        when {
+            uiState.isLoadingInitial || (uiState.isLoadingShops && salons.isEmpty()) -> {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.SearchOff,
-                        contentDescription = null,
-                        tint = GgTheme.extras.mutedText,
-                        modifier = Modifier.size(48.dp),
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No matching salons found",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Try clearing your search or choosing another neighbourhood in ${uiState.selectedCity.name}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = GgTheme.extras.secondaryText,
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Button(
-                        onClick = onClearFilters,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Text("Reset filters")
-                    }
+                    items(3) { SalonCardSkeleton() }
                 }
-            } else {
+            }
+            uiState.shopsError != null && uiState.allSalons.isEmpty() -> {
+                EditorialEmptyState(
+                    icon = Icons.Outlined.SearchOff,
+                    title = "Could not load salons",
+                    description = uiState.shopsError,
+                    ctaLabel = "Retry",
+                    ctaTag = "explore_retry_button",
+                    onCtaClick = onRetry,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            salons.isEmpty() -> {
+                EditorialEmptyState(
+                    icon = Icons.Outlined.SearchOff,
+                    title = "No matching salons found",
+                    description = if (hasActiveFilter) {
+                        "Try clearing your search or choosing another neighbourhood in ${uiState.selectedCity.name}."
+                    } else {
+                        "No published salons are listed yet for ${uiState.selectedCity.name}."
+                    },
+                    ctaLabel = "Reset filters",
+                    ctaTag = "explore_reset_filters_button",
+                    onCtaClick = onClearFilters,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            else -> {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
@@ -304,50 +343,15 @@ fun ExploreScreen(
                     items(salons, key = { it.id }) { salon ->
                         SalonCard(
                             salon = salon,
-                            isSaved = salon.id in uiState.savedSalonIds,
-                            onToggleSave = { onToggleSave(salon.id) },
+                            isSaved = salon.slug in uiState.savedSalonIds || salon.id in uiState.savedSalonIds,
+                            onToggleSave = { onToggleSave(salon.slug) },
                             onViewDetails = { onOpenSalon(salon) },
                             onBookNow = { onBookSalon(salon) },
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SegmentToggleButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    tag: String,
-) {
-    Surface(
-        shape = RoundedCornerShape(9.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) Color.White else GgTheme.extras.espresso,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) Color.White else GgTheme.extras.espresso,
-            )
         }
     }
 }

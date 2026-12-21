@@ -1,6 +1,9 @@
 package com.example.data.local
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -8,58 +11,102 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.data.model.AppointmentBooking
-import com.example.data.model.BookingStatus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import org.json.JSONArray
-import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "gullygroom_prefs")
+private val Context.secureDataStore: DataStore<Preferences> by preferencesDataStore(name = "gullygroom_secure_prefs")
 
+/**
+ * Hardware-backed Android Keystore AES/GCM-256 helper for encrypting auth tokens at rest.
+ * Fails closed: if AndroidKeyStore is unavailable (e.g., JVM unit tests), returns null
+ * rather than writing plaintext credentials to disk.
+ */
+private object KeystoreTokenCrypto {
+    private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    private const val KEY_ALIAS = "gullygroom_auth_aes_gcm_key"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val GCM_TAG_BITS = 128
+    private const val SEPARATOR = ":"
+
+    private fun getOrCreateKey(): SecretKey? = runCatching {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            generator.init(
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            generator.generateKey()
+        }
+    }.getOrNull()
+
+    fun encrypt(plaintext: String): String? = runCatching {
+        val key = getOrCreateKey() ?: return null
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+        val ciphertext = Base64.encodeToString(cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        "$iv$SEPARATOR$ciphertext"
+    }.getOrNull()
+
+    fun decrypt(payload: String): String? = runCatching {
+        val parts = payload.split(SEPARATOR, limit = 2)
+        if (parts.size != 2) return null
+        val key = getOrCreateKey() ?: return null
+        val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+        val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }.getOrNull()
+}
+
+/**
+ * Production preferences & secure token store:
+ * - Client-only UI settings live in `gullygroom_prefs` (excluded from backup).
+ * - JWT access token & refresh cookie live in `gullygroom_secure_prefs`, AES-256-GCM encrypted
+ *   with a hardware-backed Android Keystore key (never stored in plaintext, never backed up).
+ * - Zero fake local database or dummy cached domain records.
+ */
 class PreferencesManager(private val context: Context) {
     private object Keys {
-        val SELECTED_CITY_ID = stringPreferencesKey("selected_city_id")
-        val SAVED_SALON_IDS = stringSetPreferencesKey("saved_salon_ids")
+        val SELECTED_CITY = stringPreferencesKey("selected_city")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
         val RECENT_SEARCHES = stringSetPreferencesKey("recent_searches")
-        val BOOKINGS_JSON = stringPreferencesKey("bookings_json")
+        val API_BASE_URL = stringPreferencesKey("api_base_url")
     }
 
-    val selectedCityId: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[Keys.SELECTED_CITY_ID] ?: "jabalpur"
+    private object SecureKeys {
+        val ACCESS_TOKEN_ENC = stringPreferencesKey("access_token_enc")
+        val REFRESH_COOKIE_ENC = stringPreferencesKey("refresh_cookie_enc")
     }
 
-    val savedSalonIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
-        prefs[Keys.SAVED_SALON_IDS] ?: setOf("salon_papermind")
+    val selectedCity: Flow<String> = context.dataStore.data.map { it[Keys.SELECTED_CITY] ?: "" }
+    val reducedMotion: Flow<Boolean> = context.dataStore.data.map { it[Keys.REDUCED_MOTION] ?: false }
+    val onboardingSeen: Flow<Boolean> = context.dataStore.data.map { it[Keys.ONBOARDING_SEEN] ?: false }
+    val recentSearches: Flow<Set<String>> = context.dataStore.data.map { it[Keys.RECENT_SEARCHES] ?: emptySet() }
+    val apiBaseUrl: Flow<String?> = context.dataStore.data.map { it[Keys.API_BASE_URL] }
+
+    suspend fun setApiBaseUrl(url: String) {
+        context.dataStore.edit { it[Keys.API_BASE_URL] = url }
     }
 
-    val reducedMotion: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.REDUCED_MOTION] ?: false
-    }
-
-    val onboardingSeen: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.ONBOARDING_SEEN] ?: false
-    }
-
-    val recentSearches: Flow<Set<String>> = context.dataStore.data.map { prefs ->
-        prefs[Keys.RECENT_SEARCHES] ?: emptySet()
-    }
-
-    val bookings: Flow<List<AppointmentBooking>> = context.dataStore.data.map { prefs ->
-        decodeBookings(prefs[Keys.BOOKINGS_JSON])
-    }
-
-    suspend fun setSelectedCity(cityId: String) {
-        context.dataStore.edit { it[Keys.SELECTED_CITY_ID] = cityId }
-    }
-
-    suspend fun toggleSavedSalon(salonId: String) {
-        context.dataStore.edit { prefs ->
-            val current = prefs[Keys.SAVED_SALON_IDS] ?: setOf("salon_papermind")
-            prefs[Keys.SAVED_SALON_IDS] = if (salonId in current) current - salonId else current + salonId
-        }
+    suspend fun setSelectedCity(cityName: String) {
+        context.dataStore.edit { it[Keys.SELECTED_CITY] = cityName }
     }
 
     suspend fun setReducedMotion(enabled: Boolean) {
@@ -81,85 +128,52 @@ class PreferencesManager(private val context: Context) {
         }
     }
 
-    suspend fun saveBookings(list: List<AppointmentBooking>) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.BOOKINGS_JSON] = encodeBookings(list)
-        }
-    }
+    // --- Hardware-backed Encrypted Auth Token Storage ---
 
-    private fun encodeBookings(list: List<AppointmentBooking>): String {
-        val array = JSONArray()
-        list.forEach { b ->
-            val obj = JSONObject().apply {
-                put("id", b.id)
-                put("salonId", b.salonId)
-                put("salonName", b.salonName)
-                put("salonArea", b.salonArea)
-                put("salonCity", b.salonCity)
-                put("salonAddress", b.salonAddress)
-                put("salonPhone", b.salonPhone)
-                put("salonLatitude", b.salonLatitude)
-                put("salonLongitude", b.salonLongitude)
-                put("serviceIds", JSONArray(b.serviceIds))
-                put("serviceNames", JSONArray(b.serviceNames))
-                put("dateIso", b.dateIso)
-                put("dateLabel", b.dateLabel)
-                put("timeSlot", b.timeSlot)
-                put("totalPriceInr", b.totalPriceInr)
-                put("totalDurationMinutes", b.totalDurationMinutes)
-                put("customerName", b.customerName)
-                put("customerPhone", b.customerPhone)
-                put("notes", b.notes)
-                put("status", b.status.name)
-                put("createdAtMillis", b.createdAtMillis)
-            }
-            array.put(obj)
-        }
-        return array.toString()
-    }
-
-    private fun decodeBookings(json: String?): List<AppointmentBooking> {
-        if (json.isNullOrBlank()) return emptyList()
-        return runCatching {
-            val array = JSONArray(json)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val o = array.getJSONObject(i)
-                    val sIds = o.optJSONArray("serviceIds")?.let { arr ->
-                        List(arr.length()) { idx -> arr.optString(idx) }
-                    } ?: emptyList()
-                    val sNames = o.optJSONArray("serviceNames")?.let { arr ->
-                        List(arr.length()) { idx -> arr.optString(idx) }
-                    } ?: emptyList()
-                    add(
-                        AppointmentBooking(
-                            id = o.getString("id"),
-                            salonId = o.getString("salonId"),
-                            salonName = o.getString("salonName"),
-                            salonArea = o.optString("salonArea"),
-                            salonCity = o.optString("salonCity"),
-                            salonAddress = o.optString("salonAddress"),
-                            salonPhone = o.optString("salonPhone"),
-                            salonLatitude = o.optDouble("salonLatitude", 23.1686),
-                            salonLongitude = o.optDouble("salonLongitude", 79.9339),
-                            serviceIds = sIds,
-                            serviceNames = sNames,
-                            dateIso = o.getString("dateIso"),
-                            dateLabel = o.getString("dateLabel"),
-                            timeSlot = o.getString("timeSlot"),
-                            totalPriceInr = o.optInt("totalPriceInr", 0),
-                            totalDurationMinutes = o.optInt("totalDurationMinutes", 0),
-                            customerName = o.optString("customerName"),
-                            customerPhone = o.optString("customerPhone"),
-                            notes = o.optString("notes"),
-                            status = runCatching {
-                                BookingStatus.valueOf(o.optString("status", BookingStatus.CONFIRMED.name))
-                            }.getOrDefault(BookingStatus.CONFIRMED),
-                            createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
-                        ),
-                    )
+    suspend fun saveAccessToken(token: String?) {
+        context.secureDataStore.edit { prefs ->
+            if (token.isNullOrBlank()) {
+                prefs.remove(SecureKeys.ACCESS_TOKEN_ENC)
+            } else {
+                val encrypted = KeystoreTokenCrypto.encrypt(token)
+                if (encrypted != null) {
+                    prefs[SecureKeys.ACCESS_TOKEN_ENC] = encrypted
+                } else {
+                    prefs.remove(SecureKeys.ACCESS_TOKEN_ENC)
                 }
             }
-        }.getOrDefault(emptyList())
+        }
+    }
+
+    suspend fun readAccessToken(): String? {
+        val payload = context.secureDataStore.data.first()[SecureKeys.ACCESS_TOKEN_ENC] ?: return null
+        return KeystoreTokenCrypto.decrypt(payload)
+    }
+
+    suspend fun saveRefreshCookie(cookieValue: String?) {
+        context.secureDataStore.edit { prefs ->
+            if (cookieValue.isNullOrBlank()) {
+                prefs.remove(SecureKeys.REFRESH_COOKIE_ENC)
+            } else {
+                val encrypted = KeystoreTokenCrypto.encrypt(cookieValue)
+                if (encrypted != null) {
+                    prefs[SecureKeys.REFRESH_COOKIE_ENC] = encrypted
+                } else {
+                    prefs.remove(SecureKeys.REFRESH_COOKIE_ENC)
+                }
+            }
+        }
+    }
+
+    suspend fun readRefreshCookie(): String? {
+        val payload = context.secureDataStore.data.first()[SecureKeys.REFRESH_COOKIE_ENC] ?: return null
+        return KeystoreTokenCrypto.decrypt(payload)
+    }
+
+    suspend fun clearAuthTokens() {
+        context.secureDataStore.edit { prefs ->
+            prefs.remove(SecureKeys.ACCESS_TOKEN_ENC)
+            prefs.remove(SecureKeys.REFRESH_COOKIE_ENC)
+        }
     }
 }

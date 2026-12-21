@@ -14,28 +14,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,401 +51,382 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.BackendCategories
+import com.example.data.model.BookingStatus
+import com.example.data.model.SalonPolicy
 import com.example.data.model.SalonServiceItem
+import com.example.data.model.SalonStatus
+import com.example.data.model.Stylist
+import com.example.data.model.UserRole
+import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.SalonStatusBadge
 import com.example.ui.theme.GgTheme
 import com.example.viewmodel.GullyGroomUiState
+
+private enum class OwnerTab(val label: String) {
+    BOOKINGS("Visits"),
+    READINESS("Readiness"),
+    SERVICES("Services"),
+    TEAM("Team"),
+    CHAIRS("Chairs"),
+    REPUTATION("Reputation"),
+}
 
 @Composable
 fun OwnerWorkspaceScreen(
     uiState: GullyGroomUiState,
     onBack: () -> Unit,
-    onUpdateSalon: (name: String, type: String, area: String, address: String, phone: String, hours: String, desc: String) -> Unit,
-    onToggleVisibility: () -> Unit,
-    onAddService: (name: String, categoryId: String, price: Int?, duration: Int?, desc: String) -> Unit,
-    onToggleServiceActive: (String) -> Unit,
-    onDeleteService: (String) -> Unit,
-    onRegisterSalon: (name: String, type: String, city: String, area: String, address: String, phone: String) -> Unit,
+    onRefresh: () -> Unit,
+    onVisitAction: (visitId: String, action: String, reason: String?) -> Unit,
+    onRegisterSalon: (name: String, type: String, email: String, phone: String, desc: String, onResult: (String?) -> Unit) -> Unit,
+    onSubmitForReview: () -> Unit,
+    onTogglePause: (pause: Boolean) -> Unit,
+    onAddService: (name: String, category: String, price: Int, duration: Int, desc: String) -> Unit,
+    onArchiveService: (SalonServiceItem) -> Unit,
+    onAddStylist: (name: String, specialty: String, years: Int, bio: String) -> Unit,
+    onToggleStylistStatus: (Stylist, String) -> Unit,
+    onAddChair: (number: Int, name: String) -> Unit,
+    onUpdatePolicy: (SalonPolicy, (String?) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ownerSalon = uiState.ownerSalon ?: return
-    var activeTab by remember { mutableStateOf(0) } // 0: Profile, 1: Services, 2: Register
+    var activeTab by remember { mutableStateOf(OwnerTab.BOOKINGS) }
+    var showRegisterDialog by remember { mutableStateOf(false) }
     var showAddServiceDialog by remember { mutableStateOf(false) }
-    var serviceToDelete by remember { mutableStateOf<SalonServiceItem?>(null) }
+    var showAddStylistDialog by remember { mutableStateOf(false) }
+    var showAddChairDialog by remember { mutableStateOf(false) }
+
+    val session = uiState.userSession
+    val isOwner = session?.role == UserRole.OWNER || session?.role == UserRole.ADMIN
+    val salon = uiState.ownerSalon
+
+    LaunchedEffect(session?.id) {
+        if (isOwner) onRefresh()
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = GgTheme.extras.espresso,
-                    )
-                }
-                Column {
-                    Text(
-                        text = "Owner Workspace",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = ownerSalon.name,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = GgTheme.extras.secondaryText,
-                    )
-                }
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = GgTheme.extras.espresso)
             }
-            SalonStatusBadge(status = ownerSalon.status, modifier = Modifier.padding(end = 10.dp))
-        }
-
-        // Tabs
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("Salon Profile", "Services (${ownerSalon.services.size})", "New Listing").forEachIndexed { i, label ->
-                FilterChip(
-                    selected = activeTab == i,
-                    onClick = { activeTab = i },
-                    label = { Text(label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = GgTheme.extras.espresso,
-                        selectedLabelColor = Color.White,
-                    ),
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Owner Workspace", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    salon?.name ?: "Connect your salon to the backend",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GgTheme.extras.secondaryText,
                 )
             }
+            if (isOwner) {
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh workspace", tint = GgTheme.extras.espresso)
+                }
+            }
         }
 
-        when (activeTab) {
-            0 -> {
-                var name by remember(ownerSalon.id) { mutableStateOf(ownerSalon.name) }
-                var type by remember(ownerSalon.id) { mutableStateOf(ownerSalon.categoryLabel) }
-                var area by remember(ownerSalon.id) { mutableStateOf(ownerSalon.area) }
-                var address by remember(ownerSalon.id) { mutableStateOf(ownerSalon.fullAddress) }
-                var phone by remember(ownerSalon.id) { mutableStateOf(ownerSalon.phone) }
-                var hours by remember(ownerSalon.id) { mutableStateOf(ownerSalon.openingHours.orEmpty()) }
-                var desc by remember(ownerSalon.id) { mutableStateOf(ownerSalon.description) }
+        if (!isOwner) {
+            Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center) {
+                EditorialEmptyState(
+                    icon = Icons.Outlined.Storefront,
+                    title = "Salon Owner account required",
+                    description = "Sign in or register as a Salon Owner to manage listings, chairs, staff, services, and visits.",
+                )
+            }
+            return@Column
+        }
 
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    // Honest business stats (derived strictly from actual salon record)
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OwnerStatCard(
-                                label = "Active Services",
-                                value = "${ownerSalon.services.count { it.isActive }}",
-                                modifier = Modifier.weight(1f),
-                            )
-                            OwnerStatCard(
-                                label = "Listing Visibility",
-                                value = if (ownerSalon.isVisible) "Live" else "Hidden",
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
+        if (uiState.isLoadingOwner && salon == null) {
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+            return@Column
+        }
 
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, GgTheme.extras.border),
-                        ) {
+        if (uiState.ownerError != null && salon == null) {
+            Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center) {
+                EditorialEmptyState(
+                    icon = Icons.Outlined.ErrorOutline,
+                    title = "Could not load workspace",
+                    description = uiState.ownerError,
+                    ctaLabel = "Retry",
+                    ctaTag = "owner_retry_button",
+                    onCtaClick = onRefresh,
+                )
+            }
+            return@Column
+        }
+
+        if (salon == null) {
+            Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center) {
+                EditorialEmptyState(
+                    icon = Icons.Outlined.Storefront,
+                    title = "No salon registered yet",
+                    description = "Create your salon draft on the GullyGroom backend to configure services, barbers, chairs, and hours.",
+                    ctaLabel = "Create salon draft",
+                    onCtaClick = { showRegisterDialog = true },
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, GgTheme.extras.border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Show in public discovery", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "Customers in ${ownerSalon.city} can view your salon",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = GgTheme.extras.secondaryText,
-                                    )
-                                }
-                                Switch(
-                                    checked = ownerSalon.isVisible,
-                                    onCheckedChange = { onToggleVisibility() },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
-                                )
-                            }
-                        }
-                    }
-
-                    item {
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            label = { Text("Salon name") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = type,
-                            onValueChange = { type = it },
-                            label = { Text("Salon type (e.g., UNISEX SALON)") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = area,
-                            onValueChange = { area = it },
-                            label = { Text("Neighbourhood / Area") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = address,
-                            onValueChange = { address = it },
-                            label = { Text("Full address") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = phone,
-                            onValueChange = { phone = it },
-                            label = { Text("Phone number") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = hours,
-                            onValueChange = { hours = it },
-                            label = { Text("Opening hours (blank = Hours unavailable)") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = desc,
-                            onValueChange = { desc = it },
-                            label = { Text("About your salon") },
-                            minLines = 3,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        Button(
-                            onClick = { onUpdateSalon(name, type, area, address, phone, hours, desc) },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("owner_save_profile_button"),
-                        ) {
-                            Text("Save changes", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                        }
-                    }
-                }
-            }
-
-            1 -> {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    item {
-                        Button(
-                            onClick = { showAddServiceDialog = true },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("owner_add_service_button"),
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add service", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                        }
-                    }
-                    items(ownerSalon.services, key = { it.id }) { svc ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, GgTheme.extras.border),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(svc.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = buildString {
-                                            append(svc.priceInr?.let { "₹$it" } ?: "Price TBD")
-                                            svc.durationMinutes?.let { append(" · ${it} min") }
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = GgTheme.extras.secondaryText,
-                                    )
+                                    Text(salon.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(salon.categoryLabel, style = MaterialTheme.typography.labelSmall, color = GgTheme.extras.secondaryText)
                                 }
-                                Switch(
-                                    checked = svc.isActive,
-                                    onCheckedChange = { onToggleServiceActive(svc.id) },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
-                                )
-                                IconButton(onClick = { serviceToDelete = svc }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Delete ${svc.name}",
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
+                                SalonStatusBadge(status = salon.status)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (salon.status == SalonStatus.DRAFT || salon.status == SalonStatus.REJECTED) {
+                                    Button(
+                                        onClick = onSubmitForReview,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                    ) { Text("Submit for review") }
+                                } else if (salon.status == SalonStatus.ACTIVE) {
+                                    OutlinedButton(
+                                        onClick = { onTogglePause(true) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                    ) { Text("Pause listing") }
+                                } else if (salon.status == SalonStatus.PAUSED) {
+                                    Button(
+                                        onClick = { onTogglePause(false) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                    ) { Text("Resume listing") }
                                 }
+                                OutlinedButton(
+                                    onClick = { showRegisterDialog = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.height(48.dp),
+                                ) { Text("New") }
                             }
                         }
                     }
                 }
-            }
 
-            else -> {
-                var newName by remember { mutableStateOf("") }
-                var newType by remember { mutableStateOf("UNISEX SALON") }
-                var newCity by remember { mutableStateOf(uiState.selectedCity.name) }
-                var newArea by remember { mutableStateOf("") }
-                var newAddress by remember { mutableStateOf("") }
-                var newPhone by remember { mutableStateOf("") }
-                var err by remember { mutableStateOf<String?>(null) }
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    item {
-                        Text(
-                            text = "Register a new salon",
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                        Text(
-                            text = "New submissions enter Pending Review and appear in the Admin Console.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = GgTheme.extras.secondaryText,
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = newName,
-                            onValueChange = { newName = it; err = null },
-                            label = { Text("Salon name *") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = newType,
-                            onValueChange = { newType = it },
-                            label = { Text("Salon category") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = newCity,
-                            onValueChange = { newCity = it },
-                            label = { Text("City") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = newArea,
-                            onValueChange = { newArea = it },
-                            label = { Text("Area / Locality *") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = newAddress,
-                            onValueChange = { newAddress = it },
-                            label = { Text("Street address") },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = newPhone,
-                            onValueChange = { newPhone = it },
-                            label = { Text("Contact phone") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (err != null) {
-                        item {
-                            Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(OwnerTab.entries) { tab ->
+                            FilterChip(
+                                selected = activeTab == tab,
+                                onClick = { activeTab = tab },
+                                label = { Text(tab.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = Color.White,
+                                ),
+                            )
                         }
                     }
-                    item {
-                        Button(
-                            onClick = {
-                                if (newName.isBlank() || newArea.isBlank()) {
-                                    err = "Enter both salon name and area."
-                                } else {
-                                    onRegisterSalon(newName, newType, newCity, newArea, newAddress, newPhone)
-                                    activeTab = 0
+                }
+
+                when (activeTab) {
+                    OwnerTab.BOOKINGS -> {
+                        val visits = uiState.ownerBookings()
+                        if (visits.isEmpty()) {
+                            item {
+                                Text("No customer visits recorded for this salon yet.", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                            }
+                        } else {
+                            items(visits, key = { it.id }) { v ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, GgTheme.extras.border),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(v.customerName.ifBlank { "Customer" }, style = MaterialTheme.typography.titleSmall)
+                                            Text(v.status.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                        Text("${v.dateLabel} · ${v.timeSlot} · ${v.serviceNames.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            when (v.status) {
+                                                BookingStatus.AWAITING_APPROVAL -> {
+                                                    Button(onClick = { onVisitAction(v.id, "approve", null) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Approve") }
+                                                    OutlinedButton(onClick = { onVisitAction(v.id, "decline", "Slot unavailable") }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Decline") }
+                                                }
+                                                BookingStatus.CONFIRMED -> {
+                                                    Button(onClick = { onVisitAction(v.id, "checkin", null) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Check in") }
+                                                    OutlinedButton(onClick = { onVisitAction(v.id, "noshow", "No show") }, modifier = Modifier.weight(1f).height(48.dp)) { Text("No-show") }
+                                                }
+                                                BookingStatus.CHECKED_IN -> {
+                                                    Button(onClick = { onVisitAction(v.id, "start", null) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Start service") }
+                                                }
+                                                BookingStatus.IN_PROGRESS -> {
+                                                    Button(onClick = { onVisitAction(v.id, "finish", null) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Finish") }
+                                                }
+                                                else -> Unit
+                                            }
+                                        }
+                                    }
                                 }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("owner_register_submit_button"),
-                        ) {
-                            Text("Submit for verification", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            }
+                        }
+                    }
+
+                    OwnerTab.READINESS -> {
+                        val readiness = uiState.ownerReadiness
+                        if (readiness == null) {
+                            item { Text("Readiness checks loading…", style = MaterialTheme.typography.bodySmall) }
+                        } else {
+                            items(readiness.checks, key = { it.code }) { chk ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, GgTheme.extras.border),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = if (chk.ready) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = if (chk.ready) GgTheme.extras.success else MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(chk.code, style = MaterialTheme.typography.titleSmall)
+                                            Text(chk.message, style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OwnerTab.SERVICES -> {
+                        item {
+                            Button(onClick = { showAddServiceDialog = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                Icon(Icons.Outlined.Add, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Add service")
+                            }
+                        }
+                        items(salon.services, key = { it.id }) { svc ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, GgTheme.extras.border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(svc.name, style = MaterialTheme.typography.titleSmall)
+                                        Text("${svc.categoryId} · ₹${svc.priceInr ?: 0} · ${svc.durationMinutes ?: 0}m", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                                    }
+                                    IconButton(onClick = { onArchiveService(svc) }) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Archive service", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OwnerTab.TEAM -> {
+                        item {
+                            Button(onClick = { showAddStylistDialog = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                Icon(Icons.Outlined.Add, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Add staff member")
+                            }
+                        }
+                        val team = uiState.stylistsForSalon(salon.id, includeInactive = true)
+                        items(team, key = { it.id }) { st ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, GgTheme.extras.border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(st.name, style = MaterialTheme.typography.titleSmall)
+                                        Text("${st.level} · ${st.specialty.ifBlank { "General" }} · ${st.experienceYears}y", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                                    }
+                                    TextButton(onClick = { onToggleStylistStatus(st, if (st.isActive) "INACTIVE" else "ACTIVE") }) {
+                                        Text(if (st.isActive) "Pause" else "Activate")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OwnerTab.CHAIRS -> {
+                        item {
+                            Button(onClick = { showAddChairDialog = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                Icon(Icons.Outlined.Add, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Add chair")
+                            }
+                        }
+                        items(uiState.ownerChairs, key = { it.id }) { chair ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, GgTheme.extras.border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column {
+                                        Text("Chair #${chair.number} · ${chair.name}", style = MaterialTheme.typography.titleSmall)
+                                        Text(chair.status, style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OwnerTab.REPUTATION -> {
+                        val rep = uiState.ownerReputation
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, GgTheme.extras.border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Verified Reputation (30 Days)", style = MaterialTheme.typography.titleSmall)
+                                    if (rep == null) {
+                                        Text("Loading reputation report from backend…", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                                    } else {
+                                        Text("Lifetime Rating: ${rep.lifetimeAverage?.let { "%.2f".format(it) } ?: "—"} (${rep.lifetimeVotes} votes)", style = MaterialTheme.typography.bodyMedium)
+                                        Text("30-Day Rating: ${rep.periodAverage?.let { "%.2f".format(it) } ?: "—"} (${rep.periodVotes} votes)", style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
+                                        Text("Awaiting Owner Replies: ${rep.awaitingReplies}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -448,82 +434,136 @@ fun OwnerWorkspaceScreen(
         }
     }
 
+    if (showRegisterDialog) {
+        var name by remember { mutableStateOf("") }
+        var shopType by remember { mutableStateOf("UNISEX") }
+        var email by remember { mutableStateOf(session?.email.orEmpty()) }
+        var phone by remember { mutableStateOf("") }
+        var desc by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showRegisterDialog = false },
+            title = { Text("Create salon draft") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Salon name") }, modifier = Modifier.fillMaxWidth())
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("UNISEX", "GENTS", "LADIES", "BARBER_SHOP")) { t ->
+                            FilterChip(selected = shopType == t, onClick = { shopType = t }, label = { Text(t) })
+                        }
+                    }
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Contact email") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Contact phone") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                    if (err != null) Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        onRegisterSalon(name, shopType, email, phone, desc) { error ->
+                            if (error != null) err = error else showRegisterDialog = false
+                        }
+                    },
+                ) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { showRegisterDialog = false }) { Text("Cancel") } },
+        )
+    }
+
     if (showAddServiceDialog) {
-        var sName by remember { mutableStateOf("") }
-        var sPrice by remember { mutableStateOf("") }
-        var sDuration by remember { mutableStateOf("") }
-        var sDesc by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf("") }
+        var category by remember { mutableStateOf(BackendCategories.all.first().id) }
+        var price by remember { mutableStateOf("250") }
+        var duration by remember { mutableStateOf("30") }
+        var desc by remember { mutableStateOf("") }
+
         AlertDialog(
             onDismissRequest = { showAddServiceDialog = false },
             title = { Text("Add service") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = sName, onValueChange = { sName = it }, label = { Text("Service name") }, singleLine = true)
-                    OutlinedTextField(
-                        value = sPrice,
-                        onValueChange = { sPrice = it.filter(Char::isDigit) },
-                        label = { Text("Price (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = sDuration,
-                        onValueChange = { sDuration = it.filter(Char::isDigit) },
-                        label = { Text("Duration (min)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(value = sDesc, onValueChange = { sDesc = it }, label = { Text("Short description") })
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Service name") }, modifier = Modifier.fillMaxWidth())
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(BackendCategories.all) { c ->
+                            FilterChip(selected = category == c.id, onClick = { category = c.id }, label = { Text(c.shortLabel) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = price, onValueChange = { price = it.filter(Char::isDigit) }, label = { Text("Price (₹)") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = duration, onValueChange = { duration = it.filter(Char::isDigit) }, label = { Text("Mins") }, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = name.isNotBlank(),
                     onClick = {
-                        if (sName.isNotBlank()) {
-                            onAddService(sName, "haircut", sPrice.toIntOrNull(), sDuration.toIntOrNull(), sDesc)
-                            showAddServiceDialog = false
-                        }
+                        onAddService(name, category, price.toIntOrNull() ?: 0, duration.toIntOrNull() ?: 30, desc)
+                        showAddServiceDialog = false
                     },
-                ) { Text("Add", color = MaterialTheme.colorScheme.primary) }
+                ) { Text("Add") }
             },
-            dismissButton = {
-                TextButton(onClick = { showAddServiceDialog = false }) { Text("Cancel") }
-            },
+            dismissButton = { TextButton(onClick = { showAddServiceDialog = false }) { Text("Cancel") } },
         )
     }
 
-    serviceToDelete?.let { svc ->
+    if (showAddStylistDialog) {
+        var name by remember { mutableStateOf("") }
+        var spec by remember { mutableStateOf("") }
+        var years by remember { mutableStateOf("3") }
+        var bio by remember { mutableStateOf("") }
+
         AlertDialog(
-            onDismissRequest = { serviceToDelete = null },
-            title = { Text("Remove service?") },
-            text = { Text("Remove \"${svc.name}\" from your salon menu?") },
+            onDismissRequest = { showAddStylistDialog = false },
+            title = { Text("Add staff member") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display name") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = spec, onValueChange = { spec = it }, label = { Text("Specialization") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = years, onValueChange = { years = it.filter(Char::isDigit) }, label = { Text("Experience (years)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text("Bio") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
             confirmButton = {
                 TextButton(
+                    enabled = name.isNotBlank(),
                     onClick = {
-                        onDeleteService(svc.id)
-                        serviceToDelete = null
+                        onAddStylist(name, spec, years.toIntOrNull() ?: 0, bio)
+                        showAddStylistDialog = false
                     },
-                ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Add") }
             },
-            dismissButton = {
-                TextButton(onClick = { serviceToDelete = null }) { Text("Cancel") }
-            },
+            dismissButton = { TextButton(onClick = { showAddStylistDialog = false }) { Text("Cancel") } },
         )
     }
-}
 
-@Composable
-private fun OwnerStatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = GgTheme.extras.creamSurface,
-        border = BorderStroke(1.dp, GgTheme.extras.border),
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.secondaryText)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(value, style = MaterialTheme.typography.headlineSmall, color = GgTheme.extras.espresso)
-        }
+    if (showAddChairDialog) {
+        var number by remember { mutableStateOf("${uiState.ownerChairs.size + 1}") }
+        var name by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showAddChairDialog = false },
+            title = { Text("Add chair (1–4)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = number, onValueChange = { number = it.filter(Char::isDigit).take(1) }, label = { Text("Chair number") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Chair label") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank() && (number.toIntOrNull() in 1..4),
+                    onClick = {
+                        onAddChair(number.toInt(), name)
+                        showAddChairDialog = false
+                    },
+                ) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { showAddChairDialog = false }) { Text("Cancel") } },
+        )
     }
 }

@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,146 +17,93 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Directions
-import androidx.compose.material.icons.outlined.EventBusy
-import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.model.AppointmentBooking
 import com.example.data.model.BookingStatus
+import com.example.ui.components.EditorialEmptyState
+import com.example.ui.components.EditorialScreenHeader
 import com.example.ui.theme.GgTheme
 import com.example.viewmodel.GullyGroomUiState
 
 @Composable
 fun BookingsListScreen(
     uiState: GullyGroomUiState,
-    onCancelBooking: (String) -> Unit,
-    onBookAgain: (salonId: String) -> Unit,
+    onRefresh: () -> Unit,
+    onVisitAction: (visitId: String, action: String, reason: String?) -> Unit,
+    onSubmitReview: (visitId: String, rating: Int, comment: String, onResult: (String?) -> Unit) -> Unit,
+    onBookAgain: (salonSlug: String) -> Unit,
     onExploreClick: () -> Unit,
+    onSignInClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    var showHistory by remember { mutableStateOf(false) }
-    var bookingToCancel by remember { mutableStateOf<AppointmentBooking?>(null) }
+    var showUpcoming by remember { mutableStateOf(true) }
+    var cancelTarget by remember { mutableStateOf<AppointmentBooking?>(null) }
+    var reviewTarget by remember { mutableStateOf<AppointmentBooking?>(null) }
+    val signedIn = uiState.userSession != null
 
-    val items = if (showHistory) uiState.bookingHistory else uiState.upcomingBookings
+    LaunchedEffect(uiState.userSession?.id) {
+        if (signedIn) onRefresh()
+    }
+
+    val list = if (showUpcoming) uiState.upcomingBookings else uiState.bookingHistory
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-        ) {
-            Text(
-                text = "My Bookings",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = "${uiState.upcomingBookings.size} upcoming appointment${if (uiState.upcomingBookings.size == 1) "" else "s"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = GgTheme.extras.secondaryText,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !showHistory,
-                    onClick = { showHistory = false },
-                    label = { Text("Upcoming (${uiState.upcomingBookings.size})") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White,
-                    ),
-                    modifier = Modifier.testTag("bookings_tab_upcoming"),
-                )
-                FilterChip(
-                    selected = showHistory,
-                    onClick = { showHistory = true },
-                    label = { Text("History (${uiState.bookingHistory.size})") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = GgTheme.extras.espresso,
-                        selectedLabelColor = Color.White,
-                    ),
-                    modifier = Modifier.testTag("bookings_tab_history"),
-                )
-            }
-        }
-
-        if (items.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.EventBusy,
-                    contentDescription = null,
-                    tint = GgTheme.extras.mutedText,
-                    modifier = Modifier.size(52.dp),
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = if (showHistory) "No past bookings" else "No upcoming bookings",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (showHistory) {
-                        "Cancelled or completed visits will appear here."
-                    } else {
-                        "Pick a neighbourhood salon, select your grooming services, and reserve a time slot."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = GgTheme.extras.secondaryText,
-                    textAlign = TextAlign.Center,
-                )
-                if (!showHistory) {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    Button(
-                        onClick = onExploreClick,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("bookings_explore_cta"),
-                    ) {
-                        Text("Find a salon")
+        EditorialScreenHeader(
+            eyebrow = "Appointments",
+            title = "My Bookings",
+            subtitle = if (signedIn) "Live status from the GullyGroom server" else "Sign in to manage bookings",
+            trailing = {
+                if (signedIn) {
+                    IconButton(onClick = onRefresh) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh bookings", tint = GgTheme.extras.espresso)
                     }
                 }
+            },
+        )
+
+        if (!signedIn) {
+            Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center) {
+                EditorialEmptyState(
+                    icon = Icons.Outlined.CalendarMonth,
+                    title = "Sign in to view bookings",
+                    description = "Book appointments, track check-in status, cancel, and leave verified reviews once signed in.",
+                    ctaLabel = "Sign in",
+                    onCtaClick = onSignInClick,
+                )
             }
         } else {
             LazyColumn(
@@ -166,152 +111,249 @@ fun BookingsListScreen(
                 contentPadding = PaddingValues(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(items, key = { it.id }) { booking ->
-                    val isConfirmed = booking.status == BookingStatus.CONFIRMED
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, GgTheme.extras.border),
-                        shadowElevation = 1.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "REF #${booking.id}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = booking.salonName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = "${booking.salonArea}, ${booking.salonCity}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = GgTheme.extras.secondaryText,
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = if (isConfirmed) GgTheme.extras.successSoft else GgTheme.extras.errorSoft,
-                                ) {
-                                    Text(
-                                        text = booking.status.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-                                        color = if (isConfirmed) GgTheme.extras.success else MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = showUpcoming,
+                            onClick = { showUpcoming = true },
+                            label = { Text("Upcoming (${uiState.upcomingBookings.size})") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = Color.White,
+                            ),
+                        )
+                        FilterChip(
+                            selected = !showUpcoming,
+                            onClick = { showUpcoming = false },
+                            label = { Text("History (${uiState.bookingHistory.size})") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = Color.White,
+                            ),
+                        )
+                    }
+                }
 
-                            HorizontalDivider(
-                                color = GgTheme.extras.softBeige,
-                                modifier = Modifier.padding(vertical = 10.dp),
-                            )
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = GgTheme.extras.espresso, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(booking.dateLabel, style = MaterialTheme.typography.labelLarge)
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = GgTheme.extras.espresso, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(booking.timeSlot, style = MaterialTheme.typography.labelLarge)
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = booking.serviceNames.joinToString(", "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = GgTheme.extras.secondaryText,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "₹${booking.totalPriceInr}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = GgTheme.extras.espresso,
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (isConfirmed) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val uri = Uri.parse(
-                                                "geo:${booking.salonLatitude},${booking.salonLongitude}?q=${booking.salonLatitude},${booking.salonLongitude}(${Uri.encode(booking.salonName)})",
-                                            )
-                                            val fallback = Intent(
-                                                Intent.ACTION_VIEW,
-                                                Uri.parse("https://www.google.com/maps/search/?api=1&query=${booking.salonLatitude},${booking.salonLongitude}"),
-                                            )
-                                            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                                                setPackage("com.google.android.apps.maps")
-                                            }
-                                            context.startActivity(if (intent.resolveActivity(context.packageManager) != null) intent else fallback)
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, GgTheme.extras.espresso),
-                                        modifier = Modifier.weight(1f).height(48.dp),
-                                    ) {
-                                        Icon(Icons.Outlined.Directions, contentDescription = null, tint = GgTheme.extras.espresso, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Directions", color = GgTheme.extras.espresso)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { bookingToCancel = booking },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                        modifier = Modifier.weight(1f).height(48.dp),
-                                    ) {
-                                        Text("Cancel", color = MaterialTheme.colorScheme.error)
-                                    }
-                                } else {
-                                    Button(
-                                        onClick = { onBookAgain(booking.salonId) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    ) {
-                                        Text("Book again")
-                                    }
-                                }
-                            }
+                if (uiState.isLoadingVisits) {
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
+                    }
+                } else if (uiState.visitsError != null && list.isEmpty()) {
+                    item {
+                        EditorialEmptyState(
+                            icon = Icons.Outlined.CalendarMonth,
+                            title = "Could not load bookings",
+                            description = uiState.visitsError,
+                            ctaLabel = "Retry",
+                            ctaTag = "bookings_retry_button",
+                            onCtaClick = onRefresh,
+                        )
+                    }
+                } else if (list.isEmpty()) {
+                    item {
+                        EditorialEmptyState(
+                            icon = Icons.Outlined.CalendarMonth,
+                            title = if (showUpcoming) "No upcoming bookings" else "No past bookings yet",
+                            description = if (showUpcoming) {
+                                "Explore verified salons to pick a live slot and reserve your chair."
+                            } else {
+                                "Completed and cancelled visits will appear here."
+                            },
+                            ctaLabel = "Explore salons",
+                            onCtaClick = onExploreClick,
+                        )
+                    }
+                } else {
+                    items(list, key = { it.id }) { booking ->
+                        BookingCard(
+                            booking = booking,
+                            onCancel = { cancelTarget = booking },
+                            onReview = { reviewTarget = booking },
+                            onBookAgain = { onBookAgain(booking.salonSlug.ifBlank { booking.salonId }) },
+                        )
                     }
                 }
             }
         }
     }
 
-    bookingToCancel?.let { b ->
+    cancelTarget?.let { booking ->
+        var reason by remember(booking.id) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { bookingToCancel = null },
-            title = { Text("Cancel appointment?") },
-            text = { Text("Cancel your booking at ${b.salonName} on ${b.dateLabel} at ${b.timeSlot}?") },
+            onDismissRequest = { cancelTarget = null },
+            title = { Text("Cancel booking?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Cancel your visit at ${booking.salonName} on ${booking.dateLabel} at ${booking.timeSlot}?")
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("Reason (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onCancelBooking(b.id)
-                        bookingToCancel = null
+                        onVisitAction(booking.id, "cancel", reason.trim().ifBlank { "Customer cancelled" })
+                        cancelTarget = null
                     },
-                ) { Text("Cancel booking", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Cancel visit", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { bookingToCancel = null }) { Text("Keep booking") }
+                TextButton(onClick = { cancelTarget = null }) { Text("Keep") }
             },
         )
+    }
+
+    reviewTarget?.let { booking ->
+        var rating by remember(booking.id) { mutableIntStateOf(5) }
+        var comment by remember(booking.id) { mutableStateOf("") }
+        var error by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { reviewTarget = null },
+            title = { Text("Rate ${booking.salonName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        (1..5).forEach { star ->
+                            IconButton(onClick = { rating = star }) {
+                                Icon(
+                                    imageVector = if (star <= rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "$star stars",
+                                    tint = if (star <= rating) MaterialTheme.colorScheme.primary else GgTheme.extras.mutedText,
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = comment,
+                        onValueChange = { comment = it; error = null },
+                        label = { Text("Your verified review") },
+                        minLines = 3,
+                        isError = error != null,
+                        supportingText = error?.let { e -> { Text(e) } },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSubmitReview(booking.id, rating, comment) { err ->
+                            if (err != null) error = err else reviewTarget = null
+                        }
+                    },
+                ) { Text("Submit review") }
+            },
+            dismissButton = {
+                TextButton(onClick = { reviewTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BookingCard(
+    booking: AppointmentBooking,
+    onCancel: () -> Unit,
+    onReview: () -> Unit,
+    onBookAgain: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, GgTheme.extras.border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(booking.salonName, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = listOfNotNull(booking.dateLabel.ifBlank { null }, booking.timeSlot.ifBlank { null }).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GgTheme.extras.secondaryText,
+                    )
+                }
+                Surface(shape = RoundedCornerShape(50), color = GgTheme.extras.orangeSoft) {
+                    Text(
+                        text = booking.status.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            if (booking.serviceNames.isNotEmpty()) {
+                Text(booking.serviceNames.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    text = buildString {
+                        append(booking.stylistName)
+                        if (booking.seatNumber != null) append(" · Chair #${booking.seatNumber}")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GgTheme.extras.secondaryText,
+                )
+                Text("₹${booking.totalPriceInr}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+            }
+
+            if (booking.tokenPaise > 0) {
+                Text(
+                    text = "Booking fee: ₹${booking.tokenPaise / 100} · ${booking.paymentStatus.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GgTheme.extras.espresso,
+                )
+            }
+
+            if (booking.history.isNotEmpty()) {
+                Text(
+                    text = booking.history.last(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GgTheme.extras.mutedText,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (booking.isActive && booking.status != BookingStatus.IN_PROGRESS && booking.status != BookingStatus.CHECKED_IN) {
+                    OutlinedButton(
+                        onClick = onCancel,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("booking_cancel_${booking.id}"),
+                    ) {
+                        Text("Cancel", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (booking.status == BookingStatus.COMPLETED && !booking.reviewed) {
+                    Button(
+                        onClick = onReview,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text("Rate visit")
+                    }
+                }
+                if (!booking.isActive) {
+                    OutlinedButton(
+                        onClick = onBookAgain,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, GgTheme.extras.border),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text("Book again", color = GgTheme.extras.espresso)
+                    }
+                }
+            }
+        }
     }
 }

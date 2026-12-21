@@ -1,19 +1,19 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <!-- Never back up auth tokens, cookies, or local app state to cloud backup. -->
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="file" path="datastore/" />
+        <exclude domain="file" path="datastore/gullygroom_secure_prefs.preferences_pb" />
+        <exclude domain="file" path="datastore/gullygroom_prefs.preferences_pb" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <!-- Exclude sensitive auth stores from device-to-device transfer as well. -->
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="file" path="datastore/" />
+        <exclude domain="file" path="datastore/gullygroom_secure_prefs.preferences_pb" />
+        <exclude domain="file" path="datastore/gullygroom_prefs.preferences_pb" />
     </device-transfer>
-    -->
 </data-extraction-rules>

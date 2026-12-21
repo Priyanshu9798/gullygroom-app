@@ -26,8 +26,6 @@
     <string name="cd_save_salon">Save salon</string>
     <string name="cd_unsave_salon">Remove from saved salons</string>
     <string name="cd_city_selector">Select city</string>
-    <string name="cd_map_pin">Salon map location pin</string>
     <string name="cd_owner_banner">Vintage leather barber chair in a warm studio</string>
-    <string name="maps_key_missing_title">Interactive Neighbourhood Map Preview</string>
-    <string name="maps_key_missing_hint">Add MAPS_API_KEY in AI Studio Secrets to enable live Google Maps tiles and satellite layers.</string>
+    <string name="cd_copy_address">Copy salon address</string>
 </resources>

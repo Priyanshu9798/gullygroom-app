@@ -13,17 +13,13 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.gullygroom.kjvmpz"
+    applicationId = "com.gullygroom.app"
     minSdk = 24
     targetSdk = 37
     versionCode = 1
-    versionName = "1.0"
+    versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-    // Public non-secret Spring Boot backend URL (matches gullygroom_backend application.yml port 8080)
-    // Swap to your deployed HTTPS domain (e.g., https://api.gullygroom.in/api/v1/) when live.
-    buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/api/v1/\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -47,13 +43,16 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      buildConfigField("String", "BASE_URL", "\"https://api.gullygroom.in/api/v1/\"")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      buildConfigField("String", "BASE_URL", "\"http://10.0.2.2:8080/api/v1/\"")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
@@ -126,11 +125,11 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)
-  implementation(libs.maps.compose)
+  // implementation(libs.maps.compose)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  implementation(libs.play.services.location)
-  implementation(libs.play.services.maps)
+  // implementation(libs.play.services.location)
+  // implementation(libs.play.services.maps)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

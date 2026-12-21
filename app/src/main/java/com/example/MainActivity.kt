@@ -1,11 +1,14 @@
 package com.example
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -40,10 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -66,6 +67,7 @@ import com.example.ui.screens.OwnerWorkspaceScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SalonDetailScreen
 import com.example.ui.screens.SavedScreen
+import com.example.ui.screens.SupportScreen
 import com.example.ui.theme.GgTheme
 import com.example.ui.theme.GullyGroomTheme
 import com.example.viewmodel.GullyGroomViewModel
@@ -77,14 +79,16 @@ private object Routes {
     const val SAVED = "saved"
     const val PROFILE = "profile"
     const val SALON_DETAIL = "salon_detail/{salonId}"
-    const val BOOKING = "booking/{salonId}"
+    const val BOOKING = "booking/{salonId}?stylistId={stylistId}"
     const val NOTIFICATIONS = "notifications"
+    const val SUPPORT = "support"
     const val AUTH = "auth"
     const val OWNER = "owner"
     const val ADMIN = "admin"
 
     fun salonDetail(id: String) = "salon_detail/$id"
-    fun booking(id: String) = "booking/$id"
+    fun booking(id: String, stylistId: String? = null) =
+        if (stylistId.isNullOrBlank()) "booking/$id" else "booking/$id?stylistId=$stylistId"
 }
 
 private data class BottomTab(
@@ -118,16 +122,9 @@ class MainActivity : ComponentActivity() {
 private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showCitySheet by remember { mutableStateOf(false) }
-    var hasLocationPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
 
     LaunchedEffect(uiState.feedbackMessage) {
         uiState.feedbackMessage?.let { msg ->
@@ -147,6 +144,8 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
             restoreState = true
         }
     }
+
+    val animDuration = if (uiState.reducedMotion) 0 else 240
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -197,59 +196,81 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            NavHost(navController = navController, startDestination = Routes.HOME) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.HOME,
+                enterTransition = {
+                    fadeIn(tween(animDuration)) + slideInHorizontally(tween(animDuration)) { it / 16 }
+                },
+                exitTransition = {
+                    fadeOut(tween(animDuration)) + slideOutHorizontally(tween(animDuration)) { -it / 16 }
+                },
+                popEnterTransition = {
+                    fadeIn(tween(animDuration)) + slideInHorizontally(tween(animDuration)) { -it / 16 }
+                },
+                popExitTransition = {
+                    fadeOut(tween(animDuration)) + slideOutHorizontally(tween(animDuration)) { it / 16 }
+                },
+            ) {
                 composable(Routes.HOME) {
                     HomeScreen(
                         uiState = uiState,
                         onCityClick = { showCitySheet = true },
                         onNotificationsClick = { navController.navigate(Routes.NOTIFICATIONS) },
                         onProfileClick = { navigateToTab(Routes.PROFILE) },
+                        onBookingsClick = { navigateToTab(Routes.BOOKINGS) },
                         onSearchQueryChange = viewModel::updateSearchQuery,
                         onSubmitSearch = {
                             viewModel.commitSearch()
-                            viewModel.toggleMapMode(false)
                             navigateToTab(Routes.EXPLORE)
                         },
                         onCategoryClick = { categoryId ->
                             viewModel.selectCategory(categoryId)
-                            viewModel.toggleMapMode(false)
+                            navigateToTab(Routes.EXPLORE)
+                        },
+                        onAreaQuickClick = { area ->
+                            viewModel.updateSearchQuery(area)
+                            viewModel.commitSearch(area)
                             navigateToTab(Routes.EXPLORE)
                         },
                         onViewAllSalons = {
                             viewModel.clearFilters()
-                            viewModel.toggleMapMode(false)
                             navigateToTab(Routes.EXPLORE)
                         },
                         onOpenSalon = { salon -> navController.navigate(Routes.salonDetail(salon.id)) },
                         onBookSalon = { salon -> navController.navigate(Routes.booking(salon.id)) },
                         onToggleSave = viewModel::toggleSavedSalon,
                         onListYourSalonClick = { navController.navigate(Routes.OWNER) },
+                        onRetry = viewModel::retryBackendConnection,
                     )
                 }
 
                 composable(Routes.EXPLORE) {
                     ExploreScreen(
                         uiState = uiState,
-                        hasLocationPermission = hasLocationPermission,
                         onCityClick = { showCitySheet = true },
                         onSearchQueryChange = viewModel::updateSearchQuery,
                         onCommitSearch = { viewModel.commitSearch() },
                         onSelectCategory = viewModel::selectCategory,
                         onSelectTypeFilter = viewModel::selectSalonTypeFilter,
-                        onToggleMapMode = viewModel::toggleMapMode,
+                        onToggleTopRated = viewModel::toggleTopRated,
                         onClearFilters = viewModel::clearFilters,
                         onOpenSalon = { salon -> navController.navigate(Routes.salonDetail(salon.id)) },
                         onBookSalon = { salon -> navController.navigate(Routes.booking(salon.id)) },
                         onToggleSave = viewModel::toggleSavedSalon,
+                        onRetry = viewModel::retryBackendConnection,
                     )
                 }
 
                 composable(Routes.BOOKINGS) {
                     BookingsListScreen(
                         uiState = uiState,
-                        onCancelBooking = viewModel::cancelBooking,
-                        onBookAgain = { salonId -> navController.navigate(Routes.booking(salonId)) },
+                        onRefresh = viewModel::refreshVisits,
+                        onVisitAction = { id, action, reason -> viewModel.performVisitAction(id, action, reason) },
+                        onSubmitReview = viewModel::submitBookingReview,
+                        onBookAgain = { slug -> navController.navigate(Routes.booking(slug)) },
                         onExploreClick = { navigateToTab(Routes.EXPLORE) },
+                        onSignInClick = { navController.navigate(Routes.AUTH) },
                     )
                 }
 
@@ -268,12 +289,16 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
                         uiState = uiState,
                         onSignInClick = { navController.navigate(Routes.AUTH) },
                         onSignOutClick = viewModel::signOut,
+                        onUpdateProfile = viewModel::updateUserProfile,
                         onOpenBookings = { navigateToTab(Routes.BOOKINGS) },
                         onOpenOwnerWorkspace = { navController.navigate(Routes.OWNER) },
                         onOpenAdminConsole = { navController.navigate(Routes.ADMIN) },
                         onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
+                        onOpenSupport = { navController.navigate(Routes.SUPPORT) },
                         onChangeCity = { showCitySheet = true },
                         onToggleReducedMotion = viewModel::toggleReducedMotion,
+                        onRetryBackend = viewModel::retryBackendConnection,
+                        onUpdateServerUrl = viewModel::updateServerBaseUrl,
                     )
                 }
 
@@ -285,14 +310,18 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
                     val salon = viewModel.getSalonById(salonId)
                     if (salon != null) {
                         LaunchedEffect(salon.slug) { viewModel.refreshSalonDetail(salon.slug) }
+                        val salonReviews = uiState.reviewsForSalon(salon.id)
                         SalonDetailScreen(
                             salon = salon,
+                            stylists = uiState.stylistsForSalon(salon.id),
+                            reviews = salonReviews,
+                            averageRating = uiState.averageRatingForSalon(salon.id),
                             city = uiState.selectedCity,
-                            isSaved = salon.id in uiState.savedSalonIds,
-                            hasLocationPermission = hasLocationPermission,
+                            isSaved = salon.slug in uiState.savedSalonIds || salon.id in uiState.savedSalonIds,
                             onBack = { navController.popBackStack() },
-                            onToggleSave = { viewModel.toggleSavedSalon(salon.id) },
-                            onBookClick = { navController.navigate(Routes.booking(salon.id)) },
+                            onToggleSave = { viewModel.toggleSavedSalon(salon.slug) },
+                            onBookClick = { stylistId -> navController.navigate(Routes.booking(salon.slug, stylistId)) },
+                            onCopyAddress = viewModel::emitFeedback,
                         )
                     } else {
                         LaunchedEffect(Unit) { navController.popBackStack() }
@@ -301,17 +330,29 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
 
                 composable(
                     route = Routes.BOOKING,
-                    arguments = listOf(navArgument("salonId") { type = NavType.StringType }),
+                    arguments = listOf(
+                        navArgument("salonId") { type = NavType.StringType },
+                        navArgument("stylistId") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
                 ) { entry ->
                     val salonId = entry.arguments?.getString("salonId").orEmpty()
+                    val stylistId = entry.arguments?.getString("stylistId")
                     val salon = viewModel.getSalonById(salonId)
                     if (salon != null) {
                         BookingScreen(
                             salon = salon,
+                            stylists = uiState.stylistsForSalon(salon.id),
+                            preselectedStylistId = stylistId,
                             userSession = uiState.userSession,
-                            bookedSlotsProvider = viewModel::bookedSlotsFor,
+                            onFetchShopMeta = viewModel::fetchBookingShopId,
+                            onSearchSlots = viewModel::searchLiveSlots,
+                            onConfirmBooking = viewModel::confirmLiveBooking,
                             onBack = { navController.popBackStack() },
-                            onConfirmBooking = viewModel::confirmBooking,
+                            onSignInClick = { navController.navigate(Routes.AUTH) },
                             onViewBookings = {
                                 navController.popBackStack()
                                 navigateToTab(Routes.BOOKINGS)
@@ -326,15 +367,33 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
                     NotificationsScreen(
                         uiState = uiState,
                         onBack = { navController.popBackStack() },
+                        onRefresh = viewModel::refreshNotifications,
                         onMarkRead = viewModel::markNotificationRead,
                         onMarkAllRead = viewModel::markAllNotificationsRead,
+                        onToggleReminders = viewModel::setRemindersEnabled,
+                        onOpenBooking = {
+                            navController.popBackStack()
+                            navigateToTab(Routes.BOOKINGS)
+                        },
+                        onOpenSignIn = { navController.navigate(Routes.AUTH) },
+                    )
+                }
+
+                composable(Routes.SUPPORT) {
+                    SupportScreen(
+                        onBack = { navController.popBackStack() },
                     )
                 }
 
                 composable(Routes.AUTH) {
                     AuthScreen(
+                        isLoading = uiState.isAuthenticating,
+                        isBackendConnected = uiState.isBackendConnected,
                         onBack = { navController.popBackStack() },
                         onSignIn = viewModel::signIn,
+                        onRegister = viewModel::registerAccount,
+                        onVerifyOtp = viewModel::verifyEmailOtp,
+                        onResendOtp = viewModel::resendEmailOtp,
                         onAuthSuccess = {
                             navController.popBackStack()
                             navigateToTab(Routes.HOME)
@@ -346,12 +405,17 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
                     OwnerWorkspaceScreen(
                         uiState = uiState,
                         onBack = { navController.popBackStack() },
-                        onUpdateSalon = viewModel::updateOwnerSalonInfo,
-                        onToggleVisibility = viewModel::toggleOwnerSalonVisibility,
-                        onAddService = viewModel::addOwnerService,
-                        onToggleServiceActive = viewModel::toggleOwnerServiceActive,
-                        onDeleteService = viewModel::deleteOwnerService,
+                        onRefresh = viewModel::refreshOwnerWorkspace,
+                        onVisitAction = { id, action, reason -> viewModel.performVisitAction(id, action, reason) },
                         onRegisterSalon = viewModel::registerNewSalon,
+                        onSubmitForReview = viewModel::submitOwnerShopForReview,
+                        onTogglePause = viewModel::toggleOwnerSalonVisibility,
+                        onAddService = viewModel::addOwnerService,
+                        onArchiveService = viewModel::deleteOwnerService,
+                        onAddStylist = viewModel::addOwnerStylist,
+                        onToggleStylistStatus = viewModel::updateOwnerStylistStatus,
+                        onAddChair = viewModel::addOwnerChair,
+                        onUpdatePolicy = viewModel::updateOwnerSalonPolicy,
                     )
                 }
 
@@ -359,7 +423,8 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
                     AdminDashboardScreen(
                         uiState = uiState,
                         onBack = { navController.popBackStack() },
-                        onUpdateStatus = viewModel::updateSalonStatus,
+                        onRefresh = viewModel::refreshAdminShops,
+                        onDecision = viewModel::adminShopDecision,
                     )
                 }
             }
@@ -371,7 +436,6 @@ private fun GullyGroomApp(viewModel: GullyGroomViewModel = viewModel()) {
             cities = uiState.cities,
             selectedCity = uiState.selectedCity,
             onSelectCity = viewModel::selectCity,
-            onPermissionResult = { granted -> hasLocationPermission = granted },
             onDismiss = { showCitySheet = false },
         )
     }

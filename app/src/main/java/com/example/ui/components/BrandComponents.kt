@@ -278,10 +278,15 @@ fun SalonCard(
                             ),
                         ),
                 )
-                // Save heart button with 48.dp touch target
+                // Save heart button with spring bounce & 48.dp touch target
+                val heartScale by animateFloatAsState(
+                    targetValue = if (isSaved) 1.18f else 1.0f,
+                    animationSpec = spring(dampingRatio = 0.4f, stiffness = 420f),
+                    label = "save_heart_scale",
+                )
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xE6FFFFFF),
+                    color = Color(0xEBFFFFFF),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp),
@@ -301,7 +306,9 @@ fun SalonCard(
                                 stringResource(R.string.cd_save_salon)
                             },
                             tint = if (isSaved) MaterialTheme.colorScheme.primary else GgTheme.extras.espresso,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier
+                                .size(21.dp)
+                                .scale(heartScale),
                         )
                     }
                 }
@@ -383,6 +390,17 @@ fun SalonCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = GgTheme.extras.mutedText,
                     )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val startingPrice = salon.services.filter { it.isActive && it.priceInr != null }.minOfOrNull { it.priceInr!! }
+                    if (startingPrice != null) {
+                        PolicyMiniPill(text = "From ₹$startingPrice", highlighted = true)
+                    }
+                    if (salon.policy.payAtSalonAccepted) {
+                        PolicyMiniPill(text = "Pay at salon")
+                    }
+                    PolicyMiniPill(text = "${salon.policy.freeCancellationHours}h free cancel")
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
@@ -519,7 +537,7 @@ fun HowItWorksSection(modifier: Modifier = Modifier) {
             Spacer(modifier = Modifier.height(14.dp))
             StepRow("01", "Discover", "Find verified salons right around your neighbourhood.")
             Spacer(modifier = Modifier.height(10.dp))
-            StepRow("02", "Explore", "Compare service menus, timings, and Google Maps pins.")
+            StepRow("02", "Explore", "Compare service menus, stylists, timings, and verified reviews.")
             Spacer(modifier = Modifier.height(10.dp))
             StepRow("03", "Book", "Pick a date and time slot and confirm your visit in seconds.")
         }
@@ -665,6 +683,31 @@ fun SalonStatusBadge(status: SalonStatus, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.3.sp),
             color = fg,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+@Composable
+fun PolicyMiniPill(
+    text: String,
+    highlighted: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = if (highlighted) GgTheme.extras.orangeSoft else GgTheme.extras.creamSurface,
+        border = BorderStroke(
+            1.dp,
+            if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else GgTheme.extras.border,
+        ),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp, fontSize = 10.5.sp),
+            color = if (highlighted) MaterialTheme.colorScheme.primary else GgTheme.extras.secondaryText,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            maxLines = 1,
         )
     }
 }

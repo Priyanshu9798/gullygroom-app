@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,10 +52,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -72,12 +76,15 @@ import com.example.ui.theme.GgTheme
 import com.example.ui.theme.PlayfairDisplay
 
 /**
- * Editorial hero matching the GullyGroom homepage screenshot.
- * Includes a subtle layered breathing/parallax motion with pause/resume & reduced-motion support.
+ * Editorial hero featuring the custom peach-and-charcoal barber illustration
+ * (R.drawable.img_hero_barber_editorial), animated sweeping brush arcs,
+ * breathing parallax motion, accessible pause/resume control, and search bar.
  */
 @Composable
 fun AnimatedBarberHero(
     searchQuery: String,
+    cityName: String,
+    salonCount: Int,
     onSearchQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
     reducedMotion: Boolean,
@@ -92,12 +99,12 @@ fun AnimatedBarberHero(
 
     val revealAlpha by animateFloatAsState(
         targetValue = if (revealed || reducedMotion) 1f else 0f,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 650, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 600, easing = FastOutSlowInEasing),
         label = "hero_reveal_alpha",
     )
     val revealOffsetY by animateFloatAsState(
-        targetValue = if (revealed || reducedMotion) 0f else 18f,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 650, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) 0f else 22f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 600, easing = FastOutSlowInEasing),
         label = "hero_reveal_y",
     )
 
@@ -106,56 +113,102 @@ fun AnimatedBarberHero(
 
     val breathScale by infinite.animateFloat(
         initialValue = 1.0f,
-        targetValue = if (motionActive) 1.028f else 1.0f,
+        targetValue = if (motionActive) 1.035f else 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = EaseInOutSine),
+            animation = tween(durationMillis = 4800, easing = EaseInOutSine),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "hero_breath_scale",
     )
 
-    val brushDrift by infinite.animateFloat(
+    val brushSweep by infinite.animateFloat(
         initialValue = 0f,
         targetValue = if (motionActive) 1f else 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = EaseInOutSine),
+            animation = tween(durationMillis = 3900, easing = EaseInOutSine),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "hero_brush_drift",
+        label = "hero_brush_sweep",
     )
+
+    val primaryColor = MaterialTheme.colorScheme.primary
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0f to GgTheme.extras.peachWash,
-                    0.82f to GgTheme.extras.peachWash,
+                    0f to Color(0xFFFFF4E6),
+                    0.58f to GgTheme.extras.peachWash,
+                    0.9f to Color(0xFFFFFBF6),
                     1f to MaterialTheme.colorScheme.background,
                 ),
-            )
-            .padding(horizontal = 18.dp, vertical = 18.dp),
+            ),
     ) {
+        // Subtle sweeping background brush arc behind content
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+                .align(Alignment.TopCenter),
+        ) {
+            drawArc(
+                color = primaryColor.copy(alpha = 0.08f),
+                startAngle = 190f + brushSweep * 8f,
+                sweepAngle = 120f,
+                useCenter = false,
+                topLeft = Offset(-size.width * 0.1f, -size.height * 0.25f),
+                size = Size(size.width * 1.25f, size.height * 1.6f),
+                style = Stroke(width = 34f, cap = StrokeCap.Round),
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp)
                 .graphicsLayer {
                     alpha = revealAlpha
                     translationY = revealOffsetY
                 },
         ) {
-            Text(
-                text = stringResource(R.string.hero_eyebrow),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFFFFFFFF).copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.2f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = primaryColor,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "$salonCount verified studios in $cityName",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
+                            color = GgTheme.extras.espresso,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Text(
                 text = buildAnnotatedString {
                     append(stringResource(R.string.hero_headline_prefix))
                     withStyle(
                         SpanStyle(
-                            color = MaterialTheme.colorScheme.primary,
+                            color = primaryColor,
                             fontFamily = PlayfairDisplay,
                             fontStyle = FontStyle.Italic,
                             fontWeight = FontWeight.Bold,
@@ -165,26 +218,27 @@ fun AnimatedBarberHero(
                     }
                 },
                 style = MaterialTheme.typography.displayMedium.copy(
-                    fontSize = 31.sp,
-                    lineHeight = 36.sp,
+                    fontSize = 32.sp,
+                    lineHeight = 37.sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
             )
+
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Framed engraving artwork with ambient orange brushstroke motion
+            // New user-supplied warm charcoal & peach editorial illustration
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 9.8f),
-                shape = RoundedCornerShape(18.dp),
-                color = Color(0xFFFFF6EB),
-                border = BorderStroke(1.dp, GgTheme.extras.border),
-                shadowElevation = 2.dp,
+                    .aspectRatio(16f / 9.2f),
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFFFFF5E8),
+                border = BorderStroke(1.dp, Color(0xFFEBD7C2)),
+                shadowElevation = 4.dp,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_hero_barber_1797772104249),
+                        painter = painterResource(id = R.drawable.img_hero_barber_editorial),
                         contentDescription = stringResource(R.string.cd_hero_illustration),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -192,20 +246,31 @@ fun AnimatedBarberHero(
                             .graphicsLayer {
                                 scaleX = breathScale
                                 scaleY = breathScale
-                                translationX = (brushDrift - 0.5f) * 6f
+                                translationX = (brushSweep - 0.5f) * 8f
                             },
                     )
-                    // Subtle animated burnt-orange accent shimmer stroke
-                    val accentColor = MaterialTheme.colorScheme.primary
+                    // Subtle warm bottom vignette for seamless edge framing
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.72f to Color.Transparent,
+                                    1f to Color(0x2A351908),
+                                ),
+                            ),
+                    )
+                    // Animated burnt-orange craft stroke along bottom edge
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val y = size.height * 0.96f
-                        val startX = size.width * (0.04f + 0.06f * brushDrift)
-                        val endX = size.width * (0.34f + 0.14f * brushDrift)
+                        val startX = size.width * (0.04f + 0.08f * brushSweep)
+                        val endX = size.width * (0.36f + 0.16f * brushSweep)
                         drawLine(
-                            color = accentColor.copy(alpha = if (motionActive) 0.55f else 0.35f),
+                            color = primaryColor.copy(alpha = if (motionActive) 0.7f else 0.35f),
                             start = Offset(startX, y),
                             end = Offset(endX, y),
-                            strokeWidth = 6f,
+                            strokeWidth = 7f,
                             cap = StrokeCap.Round,
                         )
                     }
@@ -213,7 +278,7 @@ fun AnimatedBarberHero(
                     if (!reducedMotion) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xCCFFF9F2),
+                            color = Color(0xDDFFF9F2),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(8.dp),
@@ -242,26 +307,26 @@ fun AnimatedBarberHero(
             )
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Elevated rounded search bar matching screenshot
+            // Elevated rounded search bar
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("hero_search_bar"),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, GgTheme.extras.border),
-                shadowElevation = 3.dp,
+                shadowElevation = 5.dp,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Search,
                         contentDescription = null,
-                        tint = GgTheme.extras.mutedText,
+                        tint = primaryColor,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -280,7 +345,7 @@ fun AnimatedBarberHero(
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            cursorBrush = SolidColor(primaryColor),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
                             modifier = Modifier
@@ -302,8 +367,8 @@ fun AnimatedBarberHero(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primary)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(primaryColor)
                             .clickable(onClick = onSubmitSearch)
                             .testTag("hero_search_submit"),
                         contentAlignment = Alignment.Center,

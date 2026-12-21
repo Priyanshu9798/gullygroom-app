@@ -18,19 +18,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Salon
 import com.example.data.model.SalonStatus
+import com.example.data.model.UserRole
+import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.SalonStatusBadge
 import com.example.ui.theme.GgTheme
 import com.example.viewmodel.GullyGroomUiState
@@ -51,13 +58,19 @@ import com.example.viewmodel.GullyGroomUiState
 fun AdminDashboardScreen(
     uiState: GullyGroomUiState,
     onBack: () -> Unit,
-    onUpdateStatus: (salonId: String, status: SalonStatus) -> Unit,
+    onRefresh: () -> Unit,
+    onDecision: (salon: Salon, status: SalonStatus, reason: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var statusFilter by remember { mutableStateOf<SalonStatus?>(null) }
-    var pendingSuspendSalon by remember { mutableStateOf<Salon?>(null) }
+    var pendingAction by remember { mutableStateOf<Pair<Salon, SalonStatus>?>(null) }
 
-    val salons = uiState.allSalons.filter { statusFilter == null || it.status == statusFilter }
+    LaunchedEffect(uiState.userSession?.id) {
+        if (uiState.userSession?.role == UserRole.ADMIN) onRefresh()
+    }
+
+    val isAdmin = uiState.userSession?.role == UserRole.ADMIN
+    val salons = uiState.adminSalons.filter { statusFilter == null || it.status == statusFilter }
 
     Column(
         modifier = modifier
@@ -78,7 +91,7 @@ fun AdminDashboardScreen(
                     tint = GgTheme.extras.espresso,
                 )
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Admin Console",
                     style = MaterialTheme.typography.headlineSmall,
@@ -90,112 +103,159 @@ fun AdminDashboardScreen(
                     color = GgTheme.extras.secondaryText,
                 )
             }
+            if (isAdmin) {
+                IconButton(onClick = onRefresh) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "Refresh admin salons",
+                        tint = GgTheme.extras.espresso,
+                    )
+                }
+            }
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AdminMetricTile("Total", "${uiState.allSalons.size}", Modifier.weight(1f))
-                    AdminMetricTile(
-                        "Active",
-                        "${uiState.allSalons.count { it.status == SalonStatus.ACTIVE }}",
-                        Modifier.weight(1f),
-                    )
-                    AdminMetricTile(
-                        "Pending",
-                        "${uiState.allSalons.count { it.status == SalonStatus.PENDING }}",
-                        Modifier.weight(1f),
-                    )
-                }
+        if (!isAdmin) {
+            Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center) {
+                EditorialEmptyState(
+                    icon = Icons.Outlined.AdminPanelSettings,
+                    title = "Admin access required",
+                    description = "Sign in with an ADMIN account connected to the backend to review and moderate salons.",
+                )
             }
-
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = statusFilter == null,
-                            onClick = { statusFilter = null },
-                            label = { Text("All") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = GgTheme.extras.espresso,
-                                selectedLabelColor = Color.White,
-                            ),
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AdminMetricTile("Total", "${uiState.adminSalons.size}", Modifier.weight(1f))
+                        AdminMetricTile(
+                            "Active",
+                            "${uiState.adminSalons.count { it.status == SalonStatus.ACTIVE }}",
+                            Modifier.weight(1f),
                         )
-                    }
-                    items(SalonStatus.entries) { st ->
-                        FilterChip(
-                            selected = statusFilter == st,
-                            onClick = { statusFilter = st },
-                            label = { Text(st.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = GgTheme.extras.espresso,
-                                selectedLabelColor = Color.White,
-                            ),
+                        AdminMetricTile(
+                            "Pending",
+                            "${uiState.adminSalons.count { it.status == SalonStatus.PENDING }}",
+                            Modifier.weight(1f),
                         )
                     }
                 }
-            }
 
-            items(salons, key = { it.id }) { salon ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, GgTheme.extras.border),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = salon.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "${salon.area}, ${salon.city} · Owner: ${salon.ownerName}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = GgTheme.extras.secondaryText,
-                                )
-                                Text(
-                                    text = "${salon.services.size} listed services",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = GgTheme.extras.mutedText,
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            SalonStatusBadge(status = salon.status)
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = statusFilter == null,
+                                onClick = { statusFilter = null },
+                                label = { Text("All") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GgTheme.extras.espresso,
+                                    selectedLabelColor = Color.White,
+                                ),
+                            )
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (salon.status != SalonStatus.ACTIVE) {
-                                Button(
-                                    onClick = { onUpdateStatus(salon.id, SalonStatus.ACTIVE) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = GgTheme.extras.success),
-                                    modifier = Modifier.height(48.dp).weight(1f),
+                        items(SalonStatus.entries) { st ->
+                            FilterChip(
+                                selected = statusFilter == st,
+                                onClick = { statusFilter = st },
+                                label = { Text(st.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GgTheme.extras.espresso,
+                                    selectedLabelColor = Color.White,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.isLoadingAdmin) {
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                } else if (uiState.adminError != null && salons.isEmpty()) {
+                    item {
+                        EditorialEmptyState(
+                            icon = Icons.Outlined.AdminPanelSettings,
+                            title = "Could not load salons",
+                            description = uiState.adminError,
+                            ctaLabel = "Retry",
+                            ctaTag = "admin_retry_button",
+                            onCtaClick = onRefresh,
+                        )
+                    }
+                } else if (salons.isEmpty()) {
+                    item {
+                        EditorialEmptyState(
+                            icon = Icons.Outlined.AdminPanelSettings,
+                            title = "No salons in this view",
+                            description = "Listings submitted by salon owners will appear here for review.",
+                        )
+                    }
+                } else {
+                    items(salons, key = { it.id }) { salon ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, GgTheme.extras.border),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
                                 ) {
-                                    Text("Approve")
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(salon.name, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            text = listOf(salon.area, salon.city).filter { it.isNotBlank() }.joinToString(", ").ifBlank { salon.slug },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = GgTheme.extras.secondaryText,
+                                        )
+                                        if (salon.email.isNotBlank()) {
+                                            Text(salon.email, style = MaterialTheme.typography.bodySmall, color = GgTheme.extras.mutedText)
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    SalonStatusBadge(status = salon.status)
                                 }
-                            }
-                            if (salon.status != SalonStatus.SUSPENDED) {
-                                OutlinedButton(
-                                    onClick = { pendingSuspendSalon = salon },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                    modifier = Modifier.height(48.dp).weight(1f),
-                                ) {
-                                    Text("Suspend", color = MaterialTheme.colorScheme.error)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (salon.status != SalonStatus.ACTIVE) {
+                                        Button(
+                                            onClick = { pendingAction = salon to SalonStatus.ACTIVE },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = GgTheme.extras.success),
+                                            modifier = Modifier.height(48.dp).weight(1f),
+                                        ) {
+                                            Text(if (salon.status == SalonStatus.SUSPENDED) "Restore" else "Approve")
+                                        }
+                                    }
+                                    if (salon.status == SalonStatus.PENDING) {
+                                        OutlinedButton(
+                                            onClick = { pendingAction = salon to SalonStatus.REJECTED },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                            modifier = Modifier.height(48.dp).weight(1f),
+                                        ) {
+                                            Text("Reject", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                    if (salon.status == SalonStatus.ACTIVE) {
+                                        OutlinedButton(
+                                            onClick = { pendingAction = salon to SalonStatus.SUSPENDED },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                            modifier = Modifier.height(48.dp).weight(1f),
+                                        ) {
+                                            Text("Suspend", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -205,21 +265,31 @@ fun AdminDashboardScreen(
         }
     }
 
-    pendingSuspendSalon?.let { salon ->
+    pendingAction?.let { (salon, targetStatus) ->
+        var reason by remember(salon.id, targetStatus) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { pendingSuspendSalon = null },
-            title = { Text("Suspend listing?") },
-            text = { Text("\"${salon.name}\" will be hidden from customer discovery until restored.") },
+            onDismissRequest = { pendingAction = null },
+            title = { Text("${targetStatus.label} ${salon.name}?") },
+            text = {
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text("Audit reason (required)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                )
+            },
             confirmButton = {
                 TextButton(
+                    enabled = reason.trim().length >= 3,
                     onClick = {
-                        onUpdateStatus(salon.id, SalonStatus.SUSPENDED)
-                        pendingSuspendSalon = null
+                        onDecision(salon, targetStatus, reason.trim())
+                        pendingAction = null
                     },
-                ) { Text("Suspend", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Confirm") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingSuspendSalon = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingAction = null }) { Text("Cancel") }
             },
         )
     }
